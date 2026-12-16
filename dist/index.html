@@ -57,7 +57,11 @@ render();analyze(pos)}
 function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
- try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
+ try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
+ captureTrack.onended=()=>{stop();$('tracking').textContent='Screen sharing ended. Tap Share screen to reconnect.'};
+ captureTrack.onmute=()=>{$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
+ captureTrack.onunmute=()=>{video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
+await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
  catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
 function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal();if(area){candidate=area.slice();paintCandidate()}else restoreCrop()}
 $('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
@@ -139,8 +143,10 @@ function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageDat
  return v})}
 $('track').onclick=()=>{if(active)return pause();if(!options.length){$('tracking').textContent='Connect the engine and load a playable position first.';return}
  baseline=sample();active=true;stable=0;$('track').textContent='Pause';$('tracking').textContent='Watching for a legal move…'}
-setInterval(()=>{
+let lastTrackedFrame=0;
+function processScreenFrame(){
  if(!area||video.readyState<2||picker.open)return
+ let nowTime=performance.now();if(nowTime-lastTrackedFrame<150)return;lastTrackedFrame=nowTime;
  let now=sample();if(!active||!options.length)return
  let delta=now.map((v,i)=>v.reduce((s,x,k)=>s+Math.abs(x-baseline[i][k]),0)/v.length)
  let changed=delta.flatMap((d,i)=>d>.105?[i]:[])
@@ -148,7 +154,26 @@ setInterval(()=>{
  if(matches.length!=1){stable=0;if(changed.length>=2)$('tracking').textContent='Ambiguous change. Check position or load FEN for promotion.';return}
  let o=matches[0];stable=last==o.m?stable+1:1;last=o.m;if(stable<3)return
  stack.push(pos);baseline=now;pos=o.n;render();$('tracking').textContent='Tracking · last move '+o.m;analyze(pos)
-},180)
+}
+setInterval(processScreenFrame,180);
+function onScreenVideoFrame(){
+ processScreenFrame();
+ if(typeof drawPopup==='function')drawPopup();
+ video.requestVideoFrameCallback(onScreenVideoFrame);
+}
+if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(onScreenVideoFrame);
+document.addEventListener('visibilitychange',()=>{
+ if(document.visibilityState!=='visible'||!stream)return;
+ let track=stream.getVideoTracks()[0];
+ if(!track||track.readyState==='ended'){
+  $('tracking').textContent='iOS ended screen sharing. Tap Share screen to reconnect.';pause();return;
+ }
+ video.play().catch(()=>{});
+ if(typeof preparePopup==='function')preparePopup();
+ if(typeof popupVideo!=='undefined'&&popupVideo.srcObject)popupVideo.play().catch(()=>{});
+ if(track.muted)$('tracking').textContent='Screen sharing is paused by iOS. Waiting for frames…';
+ else if(active)$('tracking').textContent='Tracking resumed. Check the position if moves were missed.';
+});
 if(location.hostname=='127.0.0.1')$('download').hidden=true
 if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)

@@ -57,5 +57,10 @@ $('popup').onclick=async()=>{
 popupVideo.addEventListener('enterpictureinpicture',()=>{$('popup').textContent='Close pop-up'});
 popupVideo.addEventListener('leavepictureinpicture',()=>{$('popup').textContent='Pop-up window'});
 $('showPopupPreview').onclick=()=>{preparePopup();$('popupPreview').hidden=!$('popupPreview').hidden};
-window.addEventListener('pagehide',e=>{if(!e.persisted){clearInterval(popupTimer);popupStream?.getTracks().forEach(t=>t.stop())}});
+// Keep the media stream alive across iOS app switching and page lifecycle changes.
+// The browser releases the tracks when this document is destroyed.
+document.addEventListener('visibilitychange',()=>{
+ if(popupStream)popupVideo.play().catch(()=>{});
+ if(document.visibilityState==='visible'){drawPopup();popupStream?.getVideoTracks()[0]?.requestFrame?.()}
+});
 preparePopup();
