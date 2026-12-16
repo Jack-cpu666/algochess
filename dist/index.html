@@ -11,9 +11,9 @@
 <div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button> <button class=primary id=popup>Pop-up window</button><p id=popupStatus aria-live=polite></p><button id=showPopupPreview>Show/hide video preview</button><div id=popupPreview hidden></div></article>
 <article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
 <video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
-<div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Select manually</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
+<div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Adjust board crop</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
 <article><small>ENGINE CONNECTION</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
-<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=phonePreset>Use my iPhone board</button><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
+<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=phonePreset>Use my iPhone board</button><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><div class=row aria-label="Adjust board crop"><button id=cropUp aria-label="Move crop up">↑ Up</button><button id=cropDown aria-label="Move crop down">↓ Down</button><button id=cropLeft aria-label="Move crop left">← Left</button><button id=cropRight aria-label="Move crop right">Right →</button><button id=cropSmaller>Smaller −</button><button id=cropLarger>Larger +</button><label>Step <select id=cropStep><option value=".01">Fine · 1%</option><option value=".0625">Large · half a square</option></select></label></div><p id=cropCoordinates></p><canvas id=frame></canvas></dialog>
 <script src="/detect-board.js"></script>
 <script>
 const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
@@ -57,9 +57,9 @@ render();analyze(pos)}
 function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
- try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}
+ try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
  catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
-function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal()}
+function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal();if(area){candidate=area.slice();paintCandidate()}else restoreCrop()}
 $('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
 function point(e){let b=frame.getBoundingClientRect();return [(e.clientX-b.left)*frame.width/b.width,(e.clientY-b.top)*frame.height/b.height]}
 frame.onpointerdown=e=>{candidate=null;$('acceptBoard').disabled=true;drag=point(e);frame.setPointerCapture(e.pointerId)}
@@ -73,7 +73,27 @@ function paintCandidate(){
  fc.fillStyle='#0008';fc.fillRect(0,0,frame.width,frame.height);
  let [x,y,w,h]=candidate;
  fc.drawImage(video,x,y,w,h,x,y,w,h);fc.strokeStyle='#a9ecc8';fc.lineWidth=Math.max(3,frame.width/250);fc.strokeRect(x,y,w,h);
+ fc.strokeStyle='#ffffff70';fc.lineWidth=Math.max(1,frame.width/1000);
+ for(let i=1;i<8;i++){fc.beginPath();fc.moveTo(x+w*i/8,y);fc.lineTo(x+w*i/8,y+h);fc.moveTo(x,y+h*i/8);fc.lineTo(x+w,y+h*i/8);fc.stroke()}
+ $('cropCoordinates').textContent='Left '+Math.round(x)+' · Top '+Math.round(y)+' · Size '+Math.round(w)+' pixels. Align the grid with all 64 squares.';
  $('acceptBoard').disabled=false;
+}
+function adjustCrop(dx,dy,ds){
+ if(!candidate)return;
+ let [x,y,w,h]=candidate,step=w*Number($('cropStep').value);
+ let size=Math.max(64,Math.min(frame.width,frame.height,w+ds*step));
+ x+=dx*step-(size-w)/2;y+=dy*step-(size-h)/2;
+ candidate=[Math.max(0,Math.min(frame.width-size,x)),Math.max(0,Math.min(frame.height-size,y)),size,size];
+ paintCandidate();$('selectionNote').textContent='Align the outer border and grid with the board. Tap Accept board to save.';
+}
+for(let [id,dx,dy,ds] of [['cropUp',0,-1,0],['cropDown',0,1,0],['cropLeft',-1,0,0],['cropRight',1,0,0],['cropSmaller',0,0,-1],['cropLarger',0,0,1]])$(id).onclick=()=>adjustCrop(dx,dy,ds);
+function restoreCrop(){
+ try{
+ let saved=JSON.parse(localStorage.getItem('emberBoardCrop'));
+ if(!saved||Math.abs(saved.aspect-frame.width/frame.height)>.02)return false;
+ candidate=saved.crop.map((v,i)=>v*(i===1?frame.height:frame.width));paintCandidate();
+ $('selectionNote').textContent='Your saved crop. Check alignment, then accept or adjust.';return true;
+ }catch(e){return false}
 }
 async function autoDetect(){
  if(detecting||!stream||video.readyState<2)return;
@@ -90,7 +110,7 @@ async function autoDetect(){
  }catch(e){$('selectionNote').textContent='Detection unavailable. Drag around the board instead.'}
  finally{detecting=false;$('findBoard').disabled=false}
 }
-$('auto').onclick=()=>{selectArea();if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()};
+$('auto').onclick=()=>{selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}};
 $('findBoard').onclick=autoDetect;
 // Screenshot reference 1320 by 2868, board bounds x=0, y=925, size=1320.
 function phonePreset(){
@@ -105,7 +125,9 @@ $('phonePreset').onclick=phonePreset;
 
 $('acceptBoard').onclick=()=>{
  if(!candidate||!stream)return;
- area=candidate.slice();picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample();
+ area=candidate.slice();
+ try{localStorage.setItem('emberBoardCrop',JSON.stringify({aspect:frame.width/frame.height,crop:area.map((v,i)=>v/(i===1?frame.height:frame.width))}))}catch(e){}
+ picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample();
  $('tracking').textContent='Board accepted. Confirm the position and orientation, then press Track moves.';
 };
 function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageData(0,0,256,256).data
