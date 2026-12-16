@@ -95,11 +95,15 @@ _engine_command = None
 
 
 def ensure_binary():
-    if not binary.exists() or binary.stat().st_mtime < (root / 'Ember.cpp').stat().st_mtime:
-        subprocess.run(
-            ['g++', '-O3', '-std=c++17', str(root / 'Ember.cpp'), '-o', str(binary)],
-            check=True,
-        )
+    source = root / 'Ember.cpp'
+    if binary.exists() and (not source.exists() or binary.stat().st_mtime >= source.stat().st_mtime):
+        return
+    if not source.exists():
+        raise FileNotFoundError(f'Ember binary not found at {binary} and source {source} is missing')
+    subprocess.run(
+        ['g++', '-O3', '-std=c++17', str(source), '-o', str(binary)],
+        check=True,
+    )
 
 
 def start_engine(use_style=None):
