@@ -1,0 +1,164 @@
+import Foundation
+import AVKit
+import AVFoundation
+import CoreVideo
+import UIKit
+
+/// Native iOS Picture-in-Picture controller rendering strictly a 512x512 chess board (no extra UI).
+final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
+    @Published var isPiPActive = false
+    @Published var pipStatus = ""
+
+    let displayLayer = AVSampleBufferDisplayLayer()
+    private var pipController: AVPictureInPictureController?
+    private var frameTimer: Timer?
+    private var frameProvider: (() -> UIImage)?
+
+    override init() {
+        super.init()
+        displayLayer.videoGravity = .resizeAspect
+        configureAudioSession()
+        if AVPictureInPictureController.isPictureInPictureSupported() {
+            let contentSource = AVPictureInPictureController.ContentSource(
+                sampleBufferDisplayLayer: displayLayer,
+                playbackDelegate: self
+            )
+            let controller = AVPictureInPictureController(contentSource: contentSource)
+            controller.delegate = self
+            controller.canStartPictureInPictureAutomaticallyFromInline = true
+            self.pipController = controller
+        }
+    }
+
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setActive(true)
+    }
+
+    func startFeeding(provider: @escaping () -> UIImage) {
+        self.frameProvider = provider
+        frameTimer?.invalidate()
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 10.0, repeats: true) { [weak self] _ in
+            self?.pushNextFrame()
+        }
+        pushNextFrame()
+    }
+
+    func stopFeeding() {
+        frameTimer?.invalidate()
+        frameTimer = nil
+    }
+
+    func togglePiP() {
+        guard let controller = pipController else {
+            pipStatus = "Picture in Picture is unavailable on this device."
+            return
+        }
+        if controller.isPictureInPictureActive {
+            controller.stopPictureInPicture()
+        } else {
+            pushNextFrame()
+            controller.startPictureInPicture()
+        }
+    }
+
+    func pushNextFrame() {
+        guard let image = frameProvider?(),
+              let sampleBuffer = makeSampleBuffer(from: image) else { return }
+        if displayLayer.status == .failed {
+            displayLayer.flush()
+        }
+        displayLayer.enqueue(sampleBuffer)
+    }
+
+    private func makeSampleBuffer(from image: UIImage) -> CMSampleBuffer? {
+        guard let cgImage = image.cgImage else { return nil }
+        let width = 512
+        let height = 512
+
+        var pixelBuffer: CVPixelBuffer?
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:]
+        ]
+        guard CVPixelBufferCreate(
+            kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
+            attrs as CFDictionary, &pixelBuffer
+        ) == kCVReturnSuccess, let pb = pixelBuffer else { return nil }
+
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+
+        if let base = CVPixelBufferGetBaseAddress(pb),
+           let ctx = CGContext(
+            data: base,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(pb),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+           ) {
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+
+        var formatDesc: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(
+            allocator: kCFAllocatorDefault, imageBuffer: pb, formatDescriptionOut: &formatDesc
+        ) == noErr, let fmt = formatDesc else { return nil }
+
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 10),
+            presentationTimeStamp: now,
+            decodeTimeStamp: .invalid
+        )
+        var sampleBuffer: CMSampleBuffer?
+        guard CMSampleBufferCreateForImageBuffer(
+            allocator: kCFAllocatorDefault,
+            imageBuffer: pb,
+            dataReady: true,
+            makeDataReadyCallback: nil,
+            refcon: nil,
+            formatDescription: fmt,
+            sampleTiming: &timing,
+            sampleBufferOut: &sampleBuffer
+        ) == noErr else { return nil }
+        return sampleBuffer
+    }
+
+    // MARK: - AVPictureInPictureControllerDelegate
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        DispatchQueue.main.async {
+            self.isPiPActive = true
+            self.pipStatus = "Floating board active (chess board only)."
+        }
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        DispatchQueue.main.async {
+            self.isPiPActive = false
+            self.pipStatus = ""
+        }
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        DispatchQueue.main.async {
+            self.isPiPActive = false
+            self.pipStatus = error.localizedDescription
+        }
+    }
+
+    // MARK: - AVPictureInPictureSampleBufferPlaybackDelegate
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {}
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool { false }
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
+        completionHandler()
+    }
+}

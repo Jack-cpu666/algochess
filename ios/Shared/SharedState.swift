@@ -1,0 +1,116 @@
+import Foundation
+import CoreGraphics
+
+public struct NormalizedCrop: Codable, Equatable {
+    public var x: Double
+    public var y: Double
+    public var w: Double
+    public var h: Double
+
+    public init(x: Double, y: Double, w: Double, h: Double) {
+        self.x = max(0, min(0.99, x))
+        self.y = max(0, min(0.99, y))
+        self.w = max(0.01, min(1.0 - self.x, w))
+        self.h = max(0.01, min(1.0 - self.y, h))
+    }
+
+    public func pixelRect(width: Int, height: Int) -> CGRect {
+        let fw = Double(width), fh = Double(height)
+        let sx = max(0, min(fw - 1, x * fw))
+        let sy = max(0, min(fh - 1, y * fh))
+        let sw = max(1, min(fw - sx, w * fw))
+        let sh = max(1, min(fh - sy, h * fh))
+        return CGRect(x: sx, y: sy, width: sw, height: sh)
+    }
+}
+
+public enum SharedState {
+    public static let appGroupID = "group.com.algochess.shared"
+    public static let initialFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+    private static var defaults: UserDefaults {
+        UserDefaults(suiteName: appGroupID) ?? .standard
+    }
+
+    public static var containerURL: URL {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
+            ?? FileManager.default.temporaryDirectory
+    }
+
+    public static var fullFrameURL: URL { containerURL.appendingPathComponent("live_screen.jpg") }
+    public static var croppedBoardURL: URL { containerURL.appendingPathComponent("live_board.jpg") }
+
+    public static var fen: String {
+        get { defaults.string(forKey: "fen") ?? initialFEN }
+        set { defaults.set(newValue, forKey: "fen") }
+    }
+
+    public static var bestMove: String {
+        get { defaults.string(forKey: "bestMove") ?? "" }
+        set { defaults.set(newValue, forKey: "bestMove") }
+    }
+
+    public static var san: String {
+        get { defaults.string(forKey: "san") ?? "—" }
+        set { defaults.set(newValue, forKey: "san") }
+    }
+
+    public static var mode: String {
+        get { defaults.string(forKey: "mode") ?? "V5 + Round 119 (On-Device)" }
+        set { defaults.set(newValue, forKey: "mode") }
+    }
+
+    public static var statusNote: String {
+        get { defaults.string(forKey: "statusNote") ?? "Ready" }
+        set { defaults.set(newValue, forKey: "statusNote") }
+    }
+
+    public static var flipped: Bool {
+        get { defaults.bool(forKey: "flipped") }
+        set { defaults.set(newValue, forKey: "flipped") }
+    }
+
+    public static var trackingActive: Bool {
+        get { defaults.bool(forKey: "trackingActive") }
+        set { defaults.set(newValue, forKey: "trackingActive") }
+    }
+
+    public static var broadcastActive: Bool {
+        get { defaults.bool(forKey: "broadcastActive") }
+        set { defaults.set(newValue, forKey: "broadcastActive") }
+    }
+
+    public static var frameSeq: Int {
+        get { defaults.integer(forKey: "frameSeq") }
+        set { defaults.set(newValue, forKey: "frameSeq") }
+    }
+
+    public static var stateRevision: Int {
+        get { defaults.integer(forKey: "stateRevision") }
+        set { defaults.set(newValue, forKey: "stateRevision") }
+    }
+
+    public static var crop: NormalizedCrop? {
+        get {
+            guard let data = defaults.data(forKey: "crop") else { return nil }
+            return try? JSONDecoder().decode(NormalizedCrop.self, from: data)
+        }
+        set {
+            if let v = newValue, let data = try? JSONEncoder().encode(v) {
+                defaults.set(data, forKey: "crop")
+            } else {
+                defaults.removeObject(forKey: "crop")
+            }
+        }
+    }
+
+    public static func writeImageAtomically(_ data: Data, to url: URL) {
+        let tmp = url.appendingPathExtension("tmp")
+        do {
+            try data.write(to: tmp, options: .atomic)
+            _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmp)
+        } catch {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+}
