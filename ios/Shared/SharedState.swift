@@ -25,7 +25,25 @@ public struct NormalizedCrop: Codable, Equatable {
 }
 
 public enum SharedState {
-    public static let appGroupID = "group.com.algochess.shared"
+    /// Resolves the active App Group dynamically so both Xcode and re-signed sideloads (iloader/AltStore/SideStore)
+    /// share the exact same container between AlgoChess and AlgoChessBroadcast.
+    public static let appGroupID: String = {
+        var candidates: [String] = []
+        if let altGroups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            candidates.append(contentsOf: altGroups)
+        }
+        candidates.append("group.com.algochess.shared")
+        if let bid = Bundle.main.bundleIdentifier {
+            let base = bid.hasSuffix(".broadcast") ? String(bid.dropLast(".broadcast".count)) : bid
+            candidates.append("group.\(base)")
+        }
+        for id in candidates {
+            if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) != nil {
+                return id
+            }
+        }
+        return candidates.first ?? "group.com.algochess.shared"
+    }()
     public static let initialFEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
     private static var defaults: UserDefaults {

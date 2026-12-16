@@ -196,7 +196,7 @@ final class AppViewModel: ObservableObject {
             crop = SharedState.crop
         }
         let seq = SharedState.frameSeq
-        if seq != lastFrameSeq {
+        if seq != lastFrameSeq || (showCropSheet && liveScreenImage == nil) {
             lastFrameSeq = seq
             if let data = try? Data(contentsOf: SharedState.croppedBoardURL), let img = UIImage(data: data) {
                 liveBoardImage = img
