@@ -10,7 +10,7 @@
 <details><summary>Load a position or correct tracking</summary><input id=fen aria-label="Position FEN"><button id=apply>Load FEN</button> <button id=undo>Undo move</button></details></div>
 <div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button> <button class=primary id=popup>Pop-up window</button><p id=popupStatus aria-live=polite></p><button id=showPopupPreview>Show/hide video preview</button><div id=popupPreview hidden></div></article>
 <article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
-<video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
+<video id=captureSource muted playsinline controls style="display:block;width:100%;max-height:24vh;background:#101416;border-radius:10px"></video><p id=captureHealth aria-live=polite>Waiting for live screen frames.</p><details><summary>Capture diagnostics</summary><pre id=captureDiagnostics style="white-space:pre-wrap;font-size:11px"></pre></details><canvas id=preview width=256 height=256 style="display:none"></canvas>
 <div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Adjust board crop</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
 <article><small>ENGINE CONNECTION</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
 <dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=phonePreset>Use my iPhone board</button><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><div class=row aria-label="Adjust board crop"><button id=cropUp aria-label="Move crop up">↑ Up</button><button id=cropDown aria-label="Move crop down">↓ Down</button><button id=cropLeft aria-label="Move crop left">← Left</button><button id=cropRight aria-label="Move crop right">Right →</button><button id=cropSmaller>Smaller −</button><button id=cropLarger>Larger +</button><label>Step <select id=cropStep><option value=".01">Fine · 1%</option><option value=".0625">Large · half a square</option></select></label></div><p id=cropCoordinates></p><canvas id=frame></canvas></dialog>
@@ -59,8 +59,8 @@ $('stop').onclick=stop
 $('share').onclick=async()=>{
  try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
  captureTrack.onended=()=>{stop();$('tracking').textContent='Screen sharing ended. Tap Share screen to reconnect.'};
- captureTrack.onmute=()=>{$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
- captureTrack.onunmute=()=>{video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
+ captureTrack.onmute=()=>{captureEvent('track muted');$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
+ captureTrack.onunmute=()=>{captureEvent('track unmuted');video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
 await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
  catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
 function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal();if(area){candidate=area.slice();paintCandidate()}else restoreCrop()}
@@ -156,7 +156,28 @@ function processScreenFrame(){
  stack.push(pos);baseline=now;pos=o.n;render();$('tracking').textContent='Tracking · last move '+o.m;analyze(pos)
 }
 setInterval(processScreenFrame,180);
+let captureFrameCount=0,lastCaptureFrameAt=0,lastCaptureMediaTime=-1,lastHealthTick=Date.now(),lifecycleLog=[];
+function captureEvent(name){
+ lifecycleLog.push(new Date().toISOString().slice(11,19)+' '+name);
+ lifecycleLog=lifecycleLog.slice(-12);
+}
+for(let event of ['pause','playing','waiting','stalled','ended','error'])video.addEventListener(event,()=>captureEvent('source '+event));
+document.addEventListener('visibilitychange',()=>captureEvent('page '+document.visibilityState));
+function noteCaptureFrame(){
+ lastCaptureFrameAt=Date.now();captureFrameCount++;
+}
+function captureIsStale(){return !!stream&&(!lastCaptureFrameAt||Date.now()-lastCaptureFrameAt>2500)}
+setInterval(()=>{
+ let now=Date.now();
+ if(now-lastHealthTick>2500)captureEvent('page execution gap '+Math.round((now-lastHealthTick)/1000)+'s');
+ lastHealthTick=now;
+ if(stream&&!video.requestVideoFrameCallback&&video.currentTime!==lastCaptureMediaTime){lastCaptureMediaTime=video.currentTime;noteCaptureFrame()}
+ let track=stream?.getVideoTracks()[0],age=lastCaptureFrameAt?((now-lastCaptureFrameAt)/1000).toFixed(1):'—';
+ $('captureHealth').textContent=!stream?'Waiting for screen sharing.':track?.readyState==='ended'?'Screen broadcast ended. Share again.':track?.muted?'Screen broadcast is paused by the browser.':captureIsStale()?'No new screen frames. Return to Safari to resume.':'Live screen · '+age+'s since last frame';
+ $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
+},500);
 function onScreenVideoFrame(){
+ noteCaptureFrame();
  processScreenFrame();
  if(typeof drawPopup==='function')drawPopup();
  video.requestVideoFrameCallback(onScreenVideoFrame);

@@ -22,7 +22,7 @@ function drawPopup(){
   }
  }
  }
- if(popupMove&&popupMove.length>=4){
+ if(popupMove&&popupMove.length>=4&&!(typeof captureIsStale==='function'&&captureIsStale())){
   function center(s){let i=(8-Number(s[1]))*8+s.charCodeAt(0)-97;i=index(i);return [(i%8+.5)*64,((i>>3)+.5)*64]}
   let [x,y]=center(popupMove.slice(0,2)),[u,v]=center(popupMove.slice(2,4)),angle=Math.atan2(v-y,u-x);
   pg.strokeStyle='#ffb343';pg.fillStyle='#ffb343';pg.lineWidth=13;pg.lineCap='round';
@@ -30,12 +30,12 @@ function drawPopup(){
   pg.beginPath();pg.moveTo(u,v);pg.lineTo(u-29*Math.cos(angle-.5),v-29*Math.sin(angle-.5));pg.lineTo(u-29*Math.cos(angle+.5),v-29*Math.sin(angle+.5));pg.closePath();pg.fill();
  }
  pg.fillStyle='#a9ecc8';pg.font='600 19px system-ui';pg.textAlign='center';pg.textBaseline='middle';
- pg.fillText(popupMove?'Ember · '+popupMove.slice(0,2)+' → '+popupMove.slice(2):'Ember · waiting for suggestion',256,533);
+ pg.fillText(typeof captureIsStale==='function'&&captureIsStale()?'Capture paused · return to Safari':popupMove?'Ember · '+popupMove.slice(0,2)+' → '+popupMove.slice(2):'Ember · waiting for suggestion',256,533);
 }
 function preparePopup(){
  if(popupStream)return true;
  if(typeof popupCanvas.captureStream!=='function')return false;
- drawPopup();popupStream=popupCanvas.captureStream(12);popupVideo.srcObject=popupStream;
+ $('popupPreview').hidden=false;drawPopup();popupStream=popupCanvas.captureStream(12);popupVideo.srcObject=popupStream;
  popupTimer=setInterval(drawPopup,83);popupVideo.play().catch(()=>{});
  return true;
 }
@@ -47,13 +47,15 @@ $('popup').onclick=async()=>{
    $('popupPreview').hidden=false;$('popupStatus').textContent='Preparing the video. Tap Pop-up window again when the preview starts.';
    await popupVideo.play();return;
   }
-  await popupVideo.play();
-  if(popupVideo.requestPictureInPicture&&document.pictureInPictureEnabled)await popupVideo.requestPictureInPicture();
-  else if(popupVideo.webkitSetPresentationMode&&popupVideo.webkitSupportsPresentationMode?.('picture-in-picture'))popupVideo.webkitSetPresentationMode('picture-in-picture');
+  // Safari's presentation call stays directly inside the user's click.
+  if(popupVideo.webkitPresentationMode==='picture-in-picture'){popupVideo.webkitSetPresentationMode('inline');return}
+  if(popupVideo.webkitSetPresentationMode&&popupVideo.webkitSupportsPresentationMode?.('picture-in-picture'))popupVideo.webkitSetPresentationMode('picture-in-picture');
+  else if(popupVideo.requestPictureInPicture&&document.pictureInPictureEnabled)await popupVideo.requestPictureInPicture();
   else throw Error('Floating video is unavailable in this browser. The live preview can stay open on this page.');
   $('popupStatus').textContent='Floating board opened. Screen tracking may pause if your browser stops this page in the background.';
  }catch(e){$('popupPreview').hidden=false;$('popupStatus').textContent=e.message||'Could not open Picture in Picture. Try the video’s controls.'}
 };
+popupVideo.addEventListener('webkitpresentationmodechanged',()=>{$('popup').textContent=popupVideo.webkitPresentationMode==='picture-in-picture'?'Close pop-up':'Pop-up window'});
 popupVideo.addEventListener('enterpictureinpicture',()=>{$('popup').textContent='Close pop-up'});
 popupVideo.addEventListener('leavepictureinpicture',()=>{$('popup').textContent='Pop-up window'});
 $('showPopupPreview').onclick=()=>{preparePopup();$('popupPreview').hidden=!$('popupPreview').hidden};
