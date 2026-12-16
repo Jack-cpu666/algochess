@@ -178,8 +178,10 @@ async function attachVdoTrack(track, version) {
 
  track.onended = () => {
   if (version !== vdoConnectionVersion || stream !== nextStream) return;
-  stop();
-  $('vdoStatus').textContent = 'Native video ended. Restart the broadcast in VDO.Ninja and reconnect.';
+  captureEvent('native track ended');
+  vdoAttached = false;
+  // Let VDONinjaSDK retry / escalate to TURN relay instead of tearing down the whole session.
+  $('vdoStatus').textContent = 'Video track dropped. Reconnecting via relay…';
  };
  track.onmute = () => {
   if (version !== vdoConnectionVersion || stream !== nextStream) return;
@@ -326,10 +328,21 @@ if (typeof document !== 'undefined' && typeof $ === 'function' && $('connectVdo'
     });
     sdk.addEventListener('streamAdded', () => requestStream(true));
     sdk.addEventListener('videoaddedtoroom', () => requestStream(true));
-    sdk.addEventListener('connectionFailed', () => {
+    sdk.addEventListener('relayEscalated', () => {
      if (version === vdoConnectionVersion && (!winner || winner === sdk)) {
-      captureEvent('vdo(' + mode.label + ') connectionFailed');
-      $('vdoStatus').textContent = 'WebRTC connection failed. Check that the app is actively broadcasting and network allows WebRTC.';
+      captureEvent('vdo(' + mode.label + ') relayEscalated');
+      if (!vdoAttached) $('vdoStatus').textContent = 'Switching to TURN relay for 5G/NAT…';
+     }
+    });
+    sdk.addEventListener('connectionRecovering', () => {
+     if (version === vdoConnectionVersion && (!winner || winner === sdk)) {
+      captureEvent('vdo(' + mode.label + ') recovering');
+     }
+    });
+    sdk.addEventListener('connectionFailed', e => {
+     if (version === vdoConnectionVersion && (!winner || winner === sdk)) {
+      captureEvent('vdo(' + mode.label + ') connectionFailed ' + (e.detail?.reason || ''));
+      $('vdoStatus').textContent = 'WebRTC connection failed (' + (e.detail?.reason || 'ICE/NAT') + '). Retrying…';
      }
     });
     sdk.addEventListener('reconnecting', () => {
