@@ -1,6 +1,4 @@
 .venv/
-*.npz
-*.ipynb
 __pycache__/
 ember
 ember.exe

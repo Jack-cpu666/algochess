@@ -34,7 +34,7 @@ function render(move=''){
 async function analyze(f){
  let id=++serial;options=[];stable=0;$('san').textContent='…';$('path').textContent='';$('note').textContent='Checking position…'
  try{
- let r=await fetch('http://127.0.0.1:8765/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:f}),signal:AbortSignal.timeout(30000)}),d=await r.json()
+ let r=await fetch((location.hostname==='127.0.0.1'||location.hostname.endsWith('.chatgpt.site')?'http://127.0.0.1:8765':'')+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:f}),signal:AbortSignal.timeout(30000)}),d=await r.json()
  if(id!=serial)return
  if(d.error){$('note').textContent=d.error;$('san').textContent='—';pause();return}
  pos=d.fen;render(d.best);$('mode').textContent=d.mode;$('san').textContent=d.san||'—';$('path').textContent=d.best?d.best.slice(0,2)+' → '+d.best.slice(2):d.end

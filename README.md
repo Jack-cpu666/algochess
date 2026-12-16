@@ -15,3 +15,11 @@ Start with the initial position or paste an exact FEN. Flip the analysis board i
 ## Tests
 
 After building, run python tests.py on Linux. Run python screen_test.py with Playwright and Chromium installed while board_ui.py is running. Set CHROMIUM to override the executable.
+
+## Cloud Run
+
+The Dockerfile builds the original Ember V5 binary and starts a single shared engine with the Round 119 adapter. The website calls the same server. Deploy the repository source on Cloud Run using port 8080, 1 CPU, 1 GiB RAM, minimum instances 0, maximum instances 1 and request concurrency 4. Keep authentication required until application access control is configured. Hosting charges depend on usage. The checkpoint and notebook are included for this private deployment.
+
+Round 119 training metadata records policy samples from winning or drawing Stockfish moves during rounds 117–119. This model is used solely as the requested V5 style guide.
+
+The iPhone floating preview remains unfinished. This deployment setup adds hosted engine support.
