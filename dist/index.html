@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>AlgoChess · Ember V5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101416;color:#f5f4ee;font:15px/1.5 system-ui}main{max-width:1080px;margin:auto;padding:0 4% 40px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header{padding:24px 0;border-bottom:1px solid #303537;font-size:21px;font-weight:700}em,small,a{color:#a9ecc8;font-style:normal}small,label{font:600 12px monospace;letter-spacing:1px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.4px;margin:26px 0 20px}section{display:grid;grid-template-columns:1.55fr 1fr;gap:26px}article{background:#1b2023;border:1px solid #303638;border-radius:17px;padding:20px;margin-bottom:16px}button,input,select{background:#2c3336;border:1px solid #424b50;color:inherit;font:inherit;border-radius:9px;padding:10px 13px;cursor:pointer}button:hover{filter:brightness(1.2)}.primary{color:#102719;background:#a9ecc8;font-weight:700}p,#note{color:#b9c2c5;font-size:14px}#grid{display:grid;grid-template-columns:repeat(8,1fr);overflow:hidden;border-radius:9px;margin-bottom:18px}.sq{display:grid;place-items:center;aspect-ratio:1;font:clamp(19px,5vw,53px) 'DejaVu Sans','Segoe UI Symbol',serif;position:relative;color:#192227}.white{color:#fff;text-shadow:0 2px 2px #15191a;-webkit-text-stroke:1px #131819}.sq i{position:absolute;font:11px monospace;bottom:1px;right:3px;color:#152425;text-shadow:none;-webkit-text-stroke:0}.mark{box-shadow:inset 0 0 0 4px #ffb343}#san{font-size:52px;font-weight:650;color:#a9ecc8}#path{font-size:20px}input{width:100%;font:14px monospace;margin:12px 0}dialog{background:#151b1d;color:white;border:1px solid #677;width:94vw;border-radius:15px}dialog::backdrop{background:#000b}canvas{display:block;max-height:74vh;max-width:100%;margin:12px auto;cursor:crosshair;touch-action:none}summary{cursor:pointer}#mode{font:13px monospace;color:#ffce96}button:disabled{opacity:.5} @media(max-width:720px){section{grid-template-columns:1fr;gap:0}article{padding:14px}.sq{font-size:9vw}header{font-size:18px}}
+</style>
+<main><header><span><em>♞</em> AlgoChess</span><span id=mode>Ember V5 · connecting</span></header>
+<div class=row><h1>Board analysis</h1><button class=primary id=share>▣ &nbsp; Share screen</button></div>
+<section><div><article><div id=grid></div><div class=row><b id=turn></b><button id=flip>⇅ Flip board</button><button id=reset>New game</button></div></article>
+<details><summary>Load a position or correct tracking</summary><input id=fen aria-label="Position FEN"><button id=apply>Load FEN</button> <button id=undo>Undo move</button></details></div>
+<div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button></article>
+<article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
+<video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
+<div class=row><button id=crop disabled>Reselect</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
+<article><small>LOCAL ENGINE</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
+<dialog id=picker><div class=row>Drag from one corner of the board to the opposite corner.<button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
+<script>
+const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
+const initial='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline
+const pieces=f=>f.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,n=>'.'.repeat(+n))
+const nameAt=i=>'abcdefgh'[i%8]+(8-(i>>3)),index=i=>flipped?63-i:i
+function render(move=''){
+ $('grid').replaceChildren()
+ for(let j=0;j<64;j++){
+ let i=index(j),p=pieces(pos)[i],sq=document.createElement('div'),n=nameAt(i)
+ sq.className='sq'+(p<'a'&&p!='.'?' white':'')+(move.includes(n)?' mark':'')
+ sq.style.background=(j+(j>>3))%2?'#729487':'#e4dfcc'
+ sq.textContent=p=='.'?'':'♚♛♜♝♞♟'['kqrbnp'.indexOf(p.toLowerCase())]
+ if(j>=56||j%8==0){let c=document.createElement('i');c.textContent=(j>=56?n[0]:'')+(j%8==0?n[1]:'');sq.append(c)}
+ $('grid').append(sq)}
+ $('turn').textContent=(pos.split(' ')[1]=='w'?'White':'Black')+' to move';$('fen').value=pos
+}
+async function analyze(f){
+ let id=++serial;options=[];stable=0;$('san').textContent='…';$('path').textContent='';$('note').textContent='Checking position…'
+ try{
+ let r=await fetch('http://127.0.0.1:8765/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:f}),signal:AbortSignal.timeout(30000)}),d=await r.json()
+ if(id!=serial)return
+ if(d.error){$('note').textContent=d.error;$('san').textContent='—';pause();return}
+ pos=d.fen;render(d.best);$('mode').textContent=d.mode;$('san').textContent=d.san||'—';$('path').textContent=d.best?d.best.slice(0,2)+' → '+d.best.slice(2):d.end
+ $('note').textContent=d.mode.includes('missing')?'Add your trusted notebook and Round 119 checkpoint beside board_ui.py and restart.':'Round 119 preferences enabled.'
+ if(d.end){pause();return}
+ let a=pieces(pos)
+ options=Object.entries(d.moves).map(([m,n])=>({m,n,changes:[...pieces(n)].flatMap((p,i)=>p==a[i]?[]:[index(i)])}))
+ }catch(e){if(id!=serial)return;pause();$('mode').textContent='Launcher offline';$('note').textContent='Start the local engine below and reconnect.';$('san').textContent='—'}
+}
+function pause(){active=false;$('track').textContent='Track moves';if(area)$('tracking').textContent='Paused. Confirm the boards match, then track moves.'}
+$('retry').onclick=()=>analyze(pos)
+$('flip').onclick=()=>{pause();flipped=!flipped;render();analyze(pos)}
+$('apply').onclick=()=>{pause();stack=[];analyze($('fen').value.trim())}
+$('undo').onclick=()=>{pause();analyze(stack.pop()||pos)}
+$('reset').onclick=()=>{pause();stack=[];pos=initial;render();analyze(pos)}
+function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
+$('stop').onclick=stop
+$('share').onclick=async()=>{
+ try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=false;selectArea()}
+ catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Try desktop Chrome or Edge.'}}
+function selectArea(){pause();drag=null;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal()}
+$('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
+function point(e){let b=frame.getBoundingClientRect();return [(e.clientX-b.left)*frame.width/b.width,(e.clientY-b.top)*frame.height/b.height]}
+frame.onpointerdown=e=>{drag=point(e);frame.setPointerCapture(e.pointerId)}
+frame.onpointermove=e=>{if(!drag)return;let [x,y]=point(e);fc.drawImage(video,0,0);fc.strokeStyle='#ffb343';fc.lineWidth=5;fc.strokeRect(...drag,x-drag[0],y-drag[1])}
+frame.onpointerup=e=>{if(!drag)return;let [x,y]=point(e),[a,b]=drag,w=Math.abs(x-a),h=Math.abs(y-b);drag=null
+ if(w<120||Math.abs(w-h)>w*.1||x<0||y<0||x>frame.width||y>frame.height){fc.drawImage(video,0,0);alert('Select a square board at least 120 pixels wide.');return}
+ area=[Math.min(x,a),Math.min(y,b),w,h];picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample()}
+function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageData(0,0,256,256).data
+ return Array.from({length:64},(_,i)=>{
+ let o=4*((i>>3)*8192+i%8*32),v=[]
+ for(let y=4;y<29;y+=2)for(let x=4;x<29;x+=2){
+ let t=o+4*(256*y+x),l=(d[t]+2*d[t+1]+d[t+2])/4,b=(d[o+2056]+2*d[o+2057]+d[o+2058])/4
+ v.push(Math.abs(l-b)<24?0:l>200?1:l<85?-1:(l-b)/180)}
+ return v})}
+$('track').onclick=()=>{if(active)return pause();if(!options.length){$('tracking').textContent='Connect the engine and load a playable position first.';return}
+ baseline=sample();active=true;stable=0;$('track').textContent='Pause';$('tracking').textContent='Watching for a legal move…'}
+setInterval(()=>{
+ if(!area||video.readyState<2||picker.open)return
+ let now=sample();if(!active||!options.length)return
+ let delta=now.map((v,i)=>v.reduce((s,x,k)=>s+Math.abs(x-baseline[i][k]),0)/v.length)
+ let changed=delta.flatMap((d,i)=>d>.105?[i]:[])
+ let matches=options.filter(o=>o.changes.length==changed.length&&o.changes.every(i=>changed.includes(i)))
+ if(matches.length!=1){stable=0;if(changed.length>=2)$('tracking').textContent='Ambiguous change. Check position or load FEN for promotion.';return}
+ let o=matches[0];stable=last==o.m?stable+1:1;last=o.m;if(stable<3)return
+ stack.push(pos);baseline=now;pos=o.n;render();$('tracking').textContent='Tracking · last move '+o.m;analyze(pos)
+},180)
+if(location.hostname=='127.0.0.1')$('download').hidden=true
+render();analyze(pos)
+</script></html>
