@@ -8,7 +8,7 @@
 <div class=row><h1>Board analysis</h1><button class=primary id=share>▣ &nbsp; Share screen</button></div>
 <section><div><article><div id=grid></div><div class=row><b id=turn></b><button id=flip>⇅ Flip board</button><button id=reset>New game</button></div></article>
 <details><summary>Load a position or correct tracking</summary><input id=fen aria-label="Position FEN"><button id=apply>Load FEN</button> <button id=undo>Undo move</button></details></div>
-<div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button></article>
+<div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button> <button class=primary id=popup>Pop-up window</button><p id=popupStatus aria-live=polite></p><button id=showPopupPreview>Show/hide video preview</button><div id=popupPreview hidden></div></article>
 <article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
 <video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
 <div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Select manually</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
@@ -18,10 +18,11 @@
 <script>
 const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
 const initial='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false
+let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false,popupMove=""
 const pieces=f=>f.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,n=>'.'.repeat(+n))
 const nameAt=i=>'abcdefgh'[i%8]+(8-(i>>3)),index=i=>flipped?63-i:i
 function render(move=''){
+ popupMove=move;
  $('grid').replaceChildren()
  for(let j=0;j<64;j++){
  let i=index(j),p=pieces(pos)[i],sq=document.createElement('div'),n=nameAt(i)
@@ -33,7 +34,7 @@ function render(move=''){
  $('turn').textContent=(pos.split(' ')[1]=='w'?'White':'Black')+' to move';$('fen').value=pos
 }
 async function analyze(f){
- let id=++serial;options=[];stable=0;$('san').textContent='…';$('path').textContent='';$('note').textContent='Checking position…'
+ let id=++serial;popupMove='';options=[];stable=0;$('san').textContent='…';$('path').textContent='';$('note').textContent='Checking position…'
  try{
  let r=await fetch((location.hostname==='127.0.0.1'||location.hostname.endsWith('.chatgpt.site')?'http://127.0.0.1:8765':'')+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:f}),signal:AbortSignal.timeout(30000)}),d=await r.json()
  if(id!=serial)return
@@ -129,4 +130,4 @@ setInterval(()=>{
 if(location.hostname=='127.0.0.1')$('download').hidden=true
 if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)
-</script></html>
+</script><script src="/popup.js"></script></html>
