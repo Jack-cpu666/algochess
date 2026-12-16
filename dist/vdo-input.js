@@ -1,5 +1,6 @@
 /* VDO.Ninja is used solely for video transport. Ember retains its own search. */
 let vdoReceiver = null;
+let vdoCandidates = [];
 let vdoConnectionVersion = 0;
 let vdoConnectionTimeout = null;
 let vdoRetryInterval = null;
@@ -130,14 +131,25 @@ function clearVdoTimers() {
  }
 }
 
+function disconnectOtherVdo(winner) {
+ const others = vdoCandidates.filter(s => s && s !== winner);
+ vdoCandidates = winner ? [winner] : [];
+ vdoReceiver = winner || null;
+ for (const s of others) {
+  try { s.disconnect().catch(() => {}); } catch {}
+ }
+}
+
 function disconnectVdo(statusText) {
  ++vdoConnectionVersion;
  clearVdoTimers();
- const old = vdoReceiver;
+ const all = new Set(vdoCandidates);
+ if (vdoReceiver) all.add(vdoReceiver);
+ vdoCandidates = [];
  vdoReceiver = null;
  vdoAttached = false;
- if (old) {
-  try { old.disconnect().catch(() => {}); } catch {}
+ for (const s of all) {
+  try { s.disconnect().catch(() => {}); } catch {}
  }
  if (typeof $ === 'function' && $('connectVdo')) {
   $('connectVdo').disabled = false;
@@ -236,8 +248,9 @@ if (typeof document !== 'undefined' && typeof $ === 'function' && $('connectVdo'
    return;
   }
 
-  if (settings.password !== false && !(window.crypto && window.crypto.subtle)) {
-   $('vdoStatus').textContent = 'VDO.Ninja requires a secure origin (HTTPS, localhost, or 127.0.0.1) for signaling encryption.';
+  const hasSubtleCrypto = !!(window.crypto && window.crypto.subtle);
+  if ('password' in settings && settings.password !== false && !hasSubtleCrypto) {
+   $('vdoStatus').textContent = 'Password-protected VDO.Ninja links require a secure origin (HTTPS, localhost, or 127.0.0.1).';
    return;
   }
 
@@ -252,88 +265,133 @@ if (typeof document !== 'undefined' && typeof $ === 'function' && $('connectVdo'
    await loadVdoSDK();
    if (version !== vdoConnectionVersion) return;
 
-   const sdkOptions = {
-    salt: settings.salt || 'vdo.ninja',
-    host: 'wss://wss.vdo.ninja',
-    debug: false
-   };
-   if ('password' in settings) sdkOptions.password = settings.password;
-
-   const sdk = new VDONinjaSDK(sdkOptions);
-   vdoReceiver = sdk;
+   // When no password is in the URL, try BOTH open (password: false, unhashed streamID)
+   // and default-key signaling in parallel so any open VDO.Ninja app/web broadcast connects immediately.
+   const modes = 'password' in settings
+    ? [{ label: settings.password === false ? 'open' : 'password', password: settings.password }]
+    : hasSubtleCrypto
+     ? [{ label: 'open', password: false }, { label: 'default', password: undefined }]
+     : [{ label: 'open', password: false }];
 
    const viewOpts = { audio: false, video: true, downloads: false, allowresources: false };
-   let lastRequestAt = 0;
-   const requestStream = (force = false) => {
-    if (version !== vdoConnectionVersion || vdoAttached) return;
-    if (!force && sdk.connections && sdk.connections.size > 0) return;
-    const now = Date.now();
-    if (!force && now - lastRequestAt < 4000) return;
-    lastRequestAt = now;
-    sdk.view(settings.streamID, viewOpts).catch(err => {
-     if (version === vdoConnectionVersion) captureEvent('vdo view error ' + (err?.message || ''));
+   const requesters = [];
+   let winner = null;
+
+   const startMode = async mode => {
+    const sdkOptions = {
+     salt: settings.salt || 'vdo.ninja',
+     host: 'wss://wss.vdo.ninja',
+     debug: false
+    };
+    if (mode.password !== undefined) sdkOptions.password = mode.password;
+
+    const sdk = new VDONinjaSDK(sdkOptions);
+    vdoCandidates.push(sdk);
+    if (!vdoReceiver) vdoReceiver = sdk;
+
+    let lastRequestAt = 0;
+    const requestStream = (force = false) => {
+     if (version !== vdoConnectionVersion || vdoAttached) return;
+     if (winner && winner !== sdk) return;
+     if (!force && sdk.connections && sdk.connections.size > 0) return;
+     const now = Date.now();
+     if (!force && now - lastRequestAt < 4000) return;
+     lastRequestAt = now;
+     sdk.view(settings.streamID, viewOpts).catch(err => {
+      if (version === vdoConnectionVersion) captureEvent('vdo(' + mode.label + ') view err ' + (err?.message || ''));
+     });
+    };
+    requesters.push(requestStream);
+
+    sdk.addEventListener('track', e => {
+     if (version !== vdoConnectionVersion) return;
+     if (!e.detail?.track) return;
+     if (!winner) {
+      winner = sdk;
+      disconnectOtherVdo(sdk);
+      captureEvent('vdo matched mode=' + mode.label);
+     }
+     if (winner === sdk) attachVdoTrack(e.detail.track, version);
     });
-   };
-
-   sdk.addEventListener('track', e => {
-    if (e.detail?.track) attachVdoTrack(e.detail.track, version);
-   });
-   sdk.addEventListener('peerConnected', () => {
-    if (version === vdoConnectionVersion && !vdoAttached) {
-     $('vdoStatus').textContent = 'Peer connected. Waiting for video track…';
-    }
-   });
-   sdk.addEventListener('streamAdded', () => requestStream(true));
-   sdk.addEventListener('videoaddedtoroom', () => requestStream(true));
-   sdk.addEventListener('connectionFailed', () => {
-    if (version === vdoConnectionVersion) {
-     $('vdoStatus').textContent = 'WebRTC connection failed. Check that the app is actively broadcasting and network allows WebRTC.';
-    }
-   });
-   sdk.addEventListener('reconnecting', () => {
-    if (version === vdoConnectionVersion) $('vdoStatus').textContent = 'Reconnecting to native video…';
-   });
-   sdk.addEventListener('reconnected', () => {
-    if (version === vdoConnectionVersion && !vdoAttached) {
-     $('vdoStatus').textContent = 'Signaling reconnected. Waiting for video…';
-     requestStream();
-    }
-   });
-   sdk.addEventListener('error', e => {
-    if (version === vdoConnectionVersion) {
-     captureEvent('vdo error ' + (e.detail?.error || ''));
-    }
-   });
-
-   await sdk.connect();
-   if (version !== vdoConnectionVersion) {
-    await sdk.disconnect().catch(() => {});
-    return;
-   }
-
-   if (settings.room) {
-    $('vdoStatus').textContent = 'Joining room…';
-    await sdk.joinRoom({
-     room: settings.room,
-     ...('password' in settings ? { password: settings.password } : {})
+    sdk.addEventListener('peerConnected', () => {
+     if (version !== vdoConnectionVersion) return;
+     if (!winner) {
+      winner = sdk;
+      disconnectOtherVdo(sdk);
+      captureEvent('vdo peerConnected mode=' + mode.label);
+     }
+     if (winner === sdk && !vdoAttached) {
+      $('vdoStatus').textContent = 'Peer connected. Waiting for video track…';
+     }
     });
-    if (version !== vdoConnectionVersion) {
+    sdk.addEventListener('streamAdded', () => requestStream(true));
+    sdk.addEventListener('videoaddedtoroom', () => requestStream(true));
+    sdk.addEventListener('connectionFailed', () => {
+     if (version === vdoConnectionVersion && (!winner || winner === sdk)) {
+      captureEvent('vdo(' + mode.label + ') connectionFailed');
+      $('vdoStatus').textContent = 'WebRTC connection failed. Check that the app is actively broadcasting and network allows WebRTC.';
+     }
+    });
+    sdk.addEventListener('reconnecting', () => {
+     if (version === vdoConnectionVersion && (!winner || winner === sdk)) {
+      $('vdoStatus').textContent = 'Reconnecting to native video…';
+     }
+    });
+    sdk.addEventListener('reconnected', () => {
+     if (version === vdoConnectionVersion && (!winner || winner === sdk) && !vdoAttached) {
+      $('vdoStatus').textContent = 'Signaling reconnected. Waiting for video…';
+      requestStream(true);
+     }
+    });
+    sdk.addEventListener('error', e => {
+     if (version === vdoConnectionVersion) {
+      captureEvent('vdo(' + mode.label + ') error ' + (e.detail?.error || ''));
+     }
+    });
+    sdk.addEventListener('alert', e => {
+     if (version === vdoConnectionVersion) {
+      captureEvent('vdo(' + mode.label + ') alert ' + (e.detail?.message || ''));
+     }
+    });
+
+    await sdk.connect();
+    if (version !== vdoConnectionVersion || (winner && winner !== sdk)) {
      await sdk.disconnect().catch(() => {});
      return;
     }
+    captureEvent('vdo(' + mode.label + ') connected');
+
+    if (settings.room) {
+     await sdk.joinRoom({
+      room: settings.room,
+      ...(mode.password !== undefined ? { password: mode.password } : {})
+     });
+     if (version !== vdoConnectionVersion || (winner && winner !== sdk)) {
+      await sdk.disconnect().catch(() => {});
+      return;
+     }
+    }
+
+    requestStream(true);
+   };
+
+   const results = await Promise.allSettled(modes.map(startMode));
+   if (version !== vdoConnectionVersion) return;
+   if (results.every(r => r.status === 'rejected')) {
+    throw results[0].reason || Error('Signaling connection failed');
    }
 
-   $('vdoStatus').textContent = 'Connected to VDO.Ninja. Waiting for video (start SCREEN broadcast in the app)…';
-   $('stop').disabled = false;
-   requestStream();
+   if (!vdoAttached) {
+    $('vdoStatus').textContent = 'Connected to VDO.Ninja. Waiting for video (start SCREEN broadcast in the app)…';
+    $('stop').disabled = false;
+   }
 
-   // Retry play request every 4.5s while waiting so starting the phone broadcast shortly after clicking Connect works immediately.
    vdoRetryInterval = setInterval(() => {
     if (version !== vdoConnectionVersion || vdoAttached) {
      clearVdoTimers();
      return;
     }
-    requestStream();
+    for (const req of requesters) req(false);
    }, 4500);
 
    vdoConnectionTimeout = setTimeout(() => {
