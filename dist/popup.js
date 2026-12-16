@@ -10,7 +10,7 @@ popupVideo.setAttribute('muted', '');
 popupVideo.setAttribute('playsinline', '');
 popupVideo.setAttribute('autopictureinpicture', '');
 popupVideo.style.cssText = 'display:block;width:100%;max-width:300px;aspect-ratio:1;margin:10px auto 0;background:#101416;border-radius:10px;border:1px solid #3c464a';
-popupVideo.controls = true;
+popupVideo.controls = false;
 $('popupPreview').append(popupVideo);
 
 const pg = popupCanvas.getContext('2d');
@@ -105,6 +105,7 @@ $('popup').onclick = async () => {
   }
   $('popupStatus').textContent = 'Floating board opened (chess board only).';
  } catch (e) {
+  popupVideo.controls = true;
   $('popupPreview').hidden = false;
   $('popupStatus').textContent = e.message || 'Could not open Picture in Picture. Try the video’s PiP button.';
  }
