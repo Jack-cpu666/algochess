@@ -1,203 +1,1077 @@
 <!doctype html>
-<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AlgoChess · Ember V5</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#101416;color:#f5f4ee;font:15px/1.5 system-ui}main{max-width:1080px;margin:auto;padding:0 4% 40px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}header{padding:24px 0;border-bottom:1px solid #303537;font-size:21px;font-weight:700}em,small,a{color:#a9ecc8;font-style:normal}small,label{font:600 12px monospace;letter-spacing:1px}h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.4px;margin:26px 0 20px}section{display:grid;grid-template-columns:1.55fr 1fr;gap:26px}article{background:#1b2023;border:1px solid #303638;border-radius:17px;padding:20px;margin-bottom:16px}button,input,select{background:#2c3336;border:1px solid #424b50;color:inherit;font:inherit;border-radius:9px;padding:10px 13px;cursor:pointer}button:hover{filter:brightness(1.2)}.primary{color:#102719;background:#a9ecc8;font-weight:700}p,#note{color:#b9c2c5;font-size:14px}#grid{display:grid;grid-template-columns:repeat(8,1fr);overflow:hidden;border-radius:9px;margin-bottom:18px}.sq{display:grid;place-items:center;aspect-ratio:1;font:clamp(19px,5vw,53px) 'DejaVu Sans','Segoe UI Symbol',serif;position:relative;color:#192227}.white{color:#fff;text-shadow:0 2px 2px #15191a;-webkit-text-stroke:1px #131819}.sq i{position:absolute;font:11px monospace;bottom:1px;right:3px;color:#152425;text-shadow:none;-webkit-text-stroke:0}.mark{box-shadow:inset 0 0 0 4px #ffb343}#san{font-size:52px;font-weight:650;color:#a9ecc8}#path{font-size:20px}input{width:100%;font:14px monospace;margin:12px 0}dialog{background:#151b1d;color:white;border:1px solid #677;width:94vw;border-radius:15px}dialog::backdrop{background:#000b}canvas{display:block;max-height:74vh;max-width:100%;margin:12px auto;cursor:crosshair;touch-action:none}summary{cursor:pointer}#mode{font:13px monospace;color:#ffce96}button:disabled{opacity:.5} @media(max-width:720px){section{grid-template-columns:1fr;gap:0}article{padding:14px}.sq{font-size:9vw}header{font-size:18px}}
+*{box-sizing:border-box}
+body{margin:0;background:#101416;color:#f5f4ee;font:15px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:1100px;margin:auto;padding:0 4% 40px}
+header,.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+header{padding:22px 0;border-bottom:1px solid #303537;font-size:21px;font-weight:700}
+em,small,a{color:#a9ecc8;font-style:normal}
+small,label{font:600 12px monospace;letter-spacing:1px}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.4px;margin:24px 0 18px}
+section{display:grid;grid-template-columns:1.5fr 1fr;gap:24px;align-items:start}
+article{background:#1b2023;border:1px solid #303638;border-radius:17px;padding:20px;margin-bottom:16px}
+button,input,select{background:#2c3336;border:1px solid #424b50;color:inherit;font:inherit;border-radius:9px;padding:10px 13px;cursor:pointer}
+button:hover:not(:disabled){filter:brightness(1.18)}
+.primary{color:#102719;background:#a9ecc8;font-weight:700;border-color:#a9ecc8}
+p,#note{color:#b9c2c5;font-size:14px}
+.board-wrap{position:relative;width:100%;aspect-ratio:1;border-radius:10px;overflow:hidden;margin-bottom:16px;user-select:none;-webkit-user-select:none;box-shadow:0 6px 24px #0006}
+#grid{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%}
+.sq{position:relative;display:grid;place-items:center;cursor:pointer}
+.sq.light{background:#e4dfcc}
+.sq.dark{background:#729487}
+.sq.mark::after{content:'';position:absolute;inset:0;background:rgba(255,179,67,.34);box-shadow:inset 0 0 0 3px rgba(255,179,67,.85);pointer-events:none}
+.sq.selected::after{content:'';position:absolute;inset:0;background:rgba(169,236,200,.38);box-shadow:inset 0 0 0 3px #a9ecc8;pointer-events:none}
+.sq.target::before{content:'';position:absolute;width:28%;height:28%;border-radius:50%;background:rgba(16,20,22,.34);pointer-events:none;z-index:2}
+.piece-svg{width:88%;height:88%;display:block;pointer-events:none;position:relative;z-index:1}
+.coord{position:absolute;font:700 11px/1 monospace;pointer-events:none;z-index:2}
+.coord-rank{top:3px;left:4px}
+.coord-file{bottom:3px;right:4px}
+.sq.light .coord{color:#4b675c}
+.sq.dark .coord{color:#efeadd}
+.board-arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#promoRow{display:none;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0;padding:10px 12px;border-radius:10px;background:#252c30;border:1px solid #48545a}
+#promoRow.open{display:flex}
+#san{font-size:48px;font-weight:700;line-height:1.1;color:#a9ecc8;margin-top:4px}
+#path{font-size:19px;margin-top:2px;font-family:monospace}
+input{width:100%;font:14px monospace;margin:10px 0;cursor:text}
+dialog{background:#151b1d;color:#f5f4ee;border:1px solid #566368;width:min(94vw,960px);border-radius:15px;padding:16px}
+dialog::backdrop{background:#000c}
+#frame{display:block;max-height:68vh;max-width:100%;margin:10px auto;cursor:crosshair;touch-action:none;border-radius:8px;background:#0c1012}
+#previewWrap{margin:12px 0;display:none}
+#previewWrap.visible{display:block}
+#preview{display:block;width:100%;max-width:260px;aspect-ratio:1;margin:8px auto 0;border-radius:10px;border:1px solid #3c464a;cursor:default;background:#101416}
+#popupPreview{margin-top:12px}
+.preview-caption{font:600 11px monospace;letter-spacing:.8px;color:#93a3a8;text-transform:uppercase}
+summary{cursor:pointer}
+#mode{font:13px monospace;color:#ffce96}
+button:disabled{opacity:.45;cursor:not-allowed}
+.brand-icon{display:inline-flex;align-items:center;gap:8px}
+.brand-icon svg{width:24px;height:24px;vertical-align:middle}
+@media(max-width:760px){section{grid-template-columns:1fr;gap:0}article{padding:14px}header{font-size:18px}.coord{font-size:9px}}
 </style>
-<main><header><span><em>♞</em> AlgoChess</span><span id=mode>Ember V5 · connecting</span></header>
-<div class=row><h1>Board analysis</h1><button class=primary id=share>▣ &nbsp; Share screen</button></div>
-<section><div><article><div id=grid></div><div class=row><b id=turn></b><button id=flip>⇅ Flip board</button><button id=reset>New game</button></div></article>
-<details><summary>Load a position or correct tracking</summary><input id=fen aria-label="Position FEN"><button id=apply>Load FEN</button> <button id=undo>Undo move</button></details></div>
-<div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button> <button class=primary id=popup>Pop-up window</button><p id=popupStatus aria-live=polite></p><button id=showPopupPreview>Show/hide video preview</button><div id=popupPreview hidden></div></article>
-<article><small>IPHONE NATIVE SCREEN BROADCAST</small><p>1. Install <a href="https://apps.apple.com/us/app/vdo-ninja/id1607609685" target="_blank" rel="noopener">VDO.Ninja</a>. Choose SCREEN, connect and start its iOS screen broadcast.<br>2. Copy its viewer link, return here and paste it below. Use the normal VDO.Ninja mode with WHIP off.<br>3. Connect, accept the board, press Track moves and open Pop-up window before returning to chess.</p><label for=vdoLink>VDO.Ninja viewer link or Stream ID</label><input id=vdoLink maxlength=4096 type=text autocomplete=off autocapitalize=off spellcheck=false placeholder="https://vdo.ninja/?view=…"><button class=primary id=connectVdo>Connect iPhone broadcast</button><p id=vdoStatus aria-live=polite>Ready for your native screen feed.</p><p>The app broadcasts your screen through VDO.Ninja’s encrypted WebRTC connection. Treat the viewer link as private. Disconnecting here does not stop the broadcast in the app.</p></article>
-<article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
-<video id=captureSource muted playsinline controls style="display:block;width:100%;max-height:24vh;background:#101416;border-radius:10px"></video><p id=captureHealth aria-live=polite>Waiting for live screen frames.</p><details><summary>Capture diagnostics</summary><pre id=captureDiagnostics style="white-space:pre-wrap;font-size:11px"></pre></details><canvas id=preview width=256 height=256 style="display:none"></canvas>
-<div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Adjust board crop</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
-<article><small>ENGINE CONNECTION</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
-<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=phonePreset>Use my iPhone board</button><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><div class=row aria-label="Adjust board crop"><button id=cropUp aria-label="Move crop up">↑ Up</button><button id=cropDown aria-label="Move crop down">↓ Down</button><button id=cropLeft aria-label="Move crop left">← Left</button><button id=cropRight aria-label="Move crop right">Right →</button><button id=cropSmaller>Smaller −</button><button id=cropLarger>Larger +</button><label>Step <select id=cropStep><option value=".01">Fine · 1%</option><option value=".0625">Large · half a square</option></select></label></div><p id=cropCoordinates></p><canvas id=frame></canvas></dialog>
+</head>
+<body>
+<main>
+ <header>
+  <span class="brand-icon"><svg viewBox="0 0 45 45" aria-hidden="true"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#a9ecc8" stroke="#102719" stroke-width="1.6" stroke-linejoin="round"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#a9ecc8" stroke="#102719" stroke-width="1.6" stroke-linejoin="round"/><circle cx="15" cy="15.5" r="1.4" fill="#102719"/></svg> AlgoChess</span>
+  <span id="mode">Ember V5 · connecting</span>
+ </header>
+
+ <div class="row">
+  <h1>Board analysis</h1>
+  <button class="primary" id="share">▣ &nbsp; Share screen</button>
+ </div>
+
+ <section>
+  <div>
+   <article>
+    <div class="board-wrap">
+     <div id="grid"></div>
+     <div id="arrowLayer"></div>
+    </div>
+    <div id="promoRow" aria-live="polite"></div>
+    <div class="row">
+     <b id="turn"></b>
+     <div class="row">
+      <button id="flip">⇅ Flip board</button>
+      <button id="reset">New game</button>
+     </div>
+    </div>
+   </article>
+   <details>
+    <summary>Load a position or correct tracking</summary>
+    <input id="fen" aria-label="Position FEN" spellcheck="false">
+    <div class="row">
+     <button id="apply">Load FEN</button>
+     <button id="undo">Undo move</button>
+    </div>
+   </details>
+  </div>
+
+  <div>
+   <article aria-live="polite">
+    <small>EMBER V5 / NEXT MOVE</small>
+    <div id="san">—</div>
+    <div id="path"></div>
+    <p id="note"></p>
+    <div class="row">
+     <button id="retry">Reconnect</button>
+     <button class="primary" id="popup">Pop-up window</button>
+    </div>
+    <p id="popupStatus" aria-live="polite"></p>
+    <button id="showPopupPreview">Show/hide pop-up preview</button>
+    <div id="popupPreview"></div>
+   </article>
+
+   <article>
+    <small>IPHONE NATIVE SCREEN BROADCAST</small>
+    <p>1. Install <a href="https://apps.apple.com/us/app/vdo-ninja/id1607609685" target="_blank" rel="noopener">VDO.Ninja</a>. Choose SCREEN, connect and start its iOS screen broadcast.<br>
+    2. Copy its viewer link, return here and paste it below. Keep WHIP mode off.<br>
+    3. Connect, accept the board, press Track moves and open Pop-up window before returning to chess.</p>
+    <label for="vdoLink">VDO.Ninja viewer link or Stream ID</label>
+    <input id="vdoLink" maxlength="4096" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://vdo.ninja/?view=…">
+    <button class="primary" id="connectVdo">Connect iPhone broadcast</button>
+    <p id="vdoStatus" aria-live="polite">Ready for your native screen feed.</p>
+    <p>Video travels over VDO.Ninja’s encrypted WebRTC connection. Treat the viewer link as private. Disconnecting here does not stop the broadcast in the phone app.</p>
+   </article>
+
+   <article>
+    <small>SCREEN CAPTURE</small>
+    <p id="tracking">Share a chess tab/window or connect a VDO.Ninja link. Select the 64 squares, excluding borders, and match board orientation before tracking.</p>
+    <video id="captureSource" muted playsinline controls style="display:block;width:100%;max-height:24vh;background:#101416;border-radius:10px"></video>
+    <p id="captureHealth" aria-live="polite">Waiting for live screen frames.</p>
+    <div id="previewWrap">
+     <span class="preview-caption">Live screenshared board preview</span>
+     <canvas id="preview" width="512" height="512"></canvas>
+    </div>
+    <div class="row">
+     <button id="auto" disabled>Auto-detect board</button>
+     <button id="crop" disabled>Adjust board crop</button>
+     <button id="track" disabled>Track moves</button>
+     <button id="stop" disabled>Stop</button>
+    </div>
+    <details style="margin-top:12px">
+     <summary>Capture diagnostics</summary>
+     <pre id="captureDiagnostics" style="white-space:pre-wrap;font-size:11px"></pre>
+    </details>
+   </article>
+
+   <article id="engineCard">
+    <small>ENGINE CONNECTION</small>
+    <p id="engineInfo">Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p>
+    <a id="download" href="AlgoChess.zip" download>Download launcher ↓</a>
+    <p>For practice, analysis and games that allow assistance.</p>
+   </article>
+  </div>
+ </section>
+</main>
+
+<dialog id="picker">
+ <div class="row">
+  <span id="selectionNote">Drag around the board or use Auto-detect.</span>
+  <div class="row">
+   <button id="phonePreset">Use my iPhone board</button>
+   <button id="findBoard">Auto-detect</button>
+   <button id="acceptBoard" disabled class="primary">Accept board</button>
+   <button id="cancel">Cancel</button>
+  </div>
+ </div>
+ <div class="row" style="margin-top:10px" aria-label="Adjust board crop">
+  <button id="cropUp" aria-label="Move crop up">↑ Up</button>
+  <button id="cropDown" aria-label="Move crop down">↓ Down</button>
+  <button id="cropLeft" aria-label="Move crop left">← Left</button>
+  <button id="cropRight" aria-label="Move crop right">Right →</button>
+  <button id="cropSmaller">Smaller −</button>
+  <button id="cropLarger">Larger +</button>
+  <label>Step <select id="cropStep"><option value=".01">Fine · 1%</option><option value=".0625">Large · half a square</option></select></label>
+ </div>
+ <p id="cropCoordinates" style="margin:8px 0 4px"></p>
+ <canvas id="frame"></canvas>
+</dialog>
+
+<script src="/board-render.js"></script>
 <script src="/detect-board.js"></script>
 <script>
-const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
-const initial='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false,popupMove="",captureSourceKind="Safari screen sharing"
-const pieces=f=>f.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,n=>'.'.repeat(+n))
-const nameAt=i=>'abcdefgh'[i%8]+(8-(i>>3)),index=i=>flipped?63-i:i
-function render(move=''){
- popupMove=move;
- $('grid').replaceChildren()
- for(let j=0;j<64;j++){
- let i=index(j),p=pieces(pos)[i],sq=document.createElement('div'),n=nameAt(i)
- sq.className='sq'+(p<'a'&&p!='.'?' white':'')+(move.includes(n)?' mark':'')
- sq.style.background=(j+(j>>3))%2?'#729487':'#e4dfcc'
- sq.textContent=p=='.'?'':'♚♛♜♝♞♟'['kqrbnp'.indexOf(p.toLowerCase())]
- if(j>=56||j%8==0){let c=document.createElement('i');c.textContent=(j>=56?n[0]:'')+(j%8==0?n[1]:'');sq.append(c)}
- $('grid').append(sq)}
- $('turn').textContent=(pos.split(' ')[1]=='w'?'White':'Black')+' to move';$('fen').value=pos
-}
-async function analyze(f){
- let id=++serial;popupMove='';options=[];stable=0;$('san').textContent='…';$('path').textContent='';$('note').textContent='Checking position…'
- try{
- let r=await fetch((location.hostname==='127.0.0.1'||location.hostname.endsWith('.chatgpt.site')?'http://127.0.0.1:8765':'')+'/move',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen:f}),signal:AbortSignal.timeout(30000)}),d=await r.json()
- if(id!=serial)return
- if(d.error){$('note').textContent=d.error;$('san').textContent='—';pause();return}
- pos=d.fen;render(d.best);$('mode').textContent=d.mode;$('san').textContent=d.san||'—';$('path').textContent=d.best?d.best.slice(0,2)+' → '+d.best.slice(2):d.end
- $('note').textContent=d.mode.includes('missing')?'Add your trusted notebook and Round 119 checkpoint beside board_ui.py and restart.':'Round 119 preferences enabled.'
- if(d.end){pause();return}
- let a=pieces(pos)
- options=Object.entries(d.moves).map(([m,n])=>({m,n,changes:[...pieces(n)].flatMap((p,i)=>p==a[i]?[]:[index(i)])}));if(typeof syncCaptureWorker==='function')syncCaptureWorker()
- }catch(e){if(id!=serial)return;pause();$('mode').textContent='Launcher offline';$('note').textContent='Start the local engine below and reconnect.';$('san').textContent='—'}
-}
-function pause(){active=false;if(typeof syncCaptureWorker==='function')syncCaptureWorker();$('track').textContent='Track moves';if(area)$('tracking').textContent='Paused. Confirm the boards match, then track moves.'}
-$('retry').onclick=()=>analyze(pos)
-$('flip').onclick=()=>{pause();flipped=!flipped;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
-render();analyze(pos)}
-$('apply').onclick=()=>{pause();stack=[];analyze($('fen').value.trim())}
-$('undo').onclick=()=>{pause();analyze(stack.pop()||pos)}
-$('reset').onclick=()=>{pause();stack=[];pos=initial;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
-render();analyze(pos)}
-function stop(){if(typeof disconnectVdo==='function')disconnectVdo();if(typeof stopCaptureWorker==='function')stopCaptureWorker();pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
-$('stop').onclick=stop
-$('share').onclick=async()=>{
- try{if(stream)stop();captureSourceKind='Safari screen sharing';stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
- captureTrack.onended=()=>{stop();$('tracking').textContent='Screen sharing ended. Tap Share screen to reconnect.'};
- captureTrack.onmute=()=>{captureEvent('track muted');$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
- captureTrack.onunmute=()=>{captureEvent('track unmuted');video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
-await video.play();if(typeof startCaptureWorker==='function')startCaptureWorker(captureTrack);$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
- catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
-function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal();if(area){candidate=area.slice();paintCandidate()}else restoreCrop()}
-$('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
-function point(e){let b=frame.getBoundingClientRect();return [(e.clientX-b.left)*frame.width/b.width,(e.clientY-b.top)*frame.height/b.height]}
-frame.onpointerdown=e=>{candidate=null;$('acceptBoard').disabled=true;drag=point(e);frame.setPointerCapture(e.pointerId)}
-frame.onpointermove=e=>{if(!drag)return;let [x,y]=point(e);fc.drawImage(video,0,0);fc.strokeStyle='#ffb343';fc.lineWidth=5;fc.strokeRect(...drag,x-drag[0],y-drag[1])}
-frame.onpointerup=e=>{if(!drag)return;let [x,y]=point(e),[a,b]=drag,w=Math.abs(x-a),h=Math.abs(y-b);drag=null
- if(w<120||Math.abs(w-h)>w*.1||x<0||y<0||x>frame.width||y>frame.height){fc.drawImage(video,0,0);alert('Select a square board at least 120 pixels wide.');return}
- candidate=[Math.min(x,a),Math.min(y,b),w,h];paintCandidate();$('selectionNote').textContent='Review the highlighted board, then accept it.'}
-function paintCandidate(){
- fc.drawImage(video,0,0);
- if(!candidate)return;
- fc.fillStyle='#0008';fc.fillRect(0,0,frame.width,frame.height);
- let [x,y,w,h]=candidate;
- fc.drawImage(video,x,y,w,h,x,y,w,h);fc.strokeStyle='#a9ecc8';fc.lineWidth=Math.max(3,frame.width/250);fc.strokeRect(x,y,w,h);
- fc.strokeStyle='#ffffff70';fc.lineWidth=Math.max(1,frame.width/1000);
- for(let i=1;i<8;i++){fc.beginPath();fc.moveTo(x+w*i/8,y);fc.lineTo(x+w*i/8,y+h);fc.moveTo(x,y+h*i/8);fc.lineTo(x+w,y+h*i/8);fc.stroke()}
- $('cropCoordinates').textContent='Left '+Math.round(x)+' · Top '+Math.round(y)+' · Size '+Math.round(w)+' pixels. Align the grid with all 64 squares.';
- $('acceptBoard').disabled=false;
-}
-function adjustCrop(dx,dy,ds){
- if(!candidate)return;
- let [x,y,w,h]=candidate,step=w*Number($('cropStep').value);
- let size=Math.max(64,Math.min(frame.width,frame.height,w+ds*step));
- x+=dx*step-(size-w)/2;y+=dy*step-(size-h)/2;
- candidate=[Math.max(0,Math.min(frame.width-size,x)),Math.max(0,Math.min(frame.height-size,y)),size,size];
- paintCandidate();$('selectionNote').textContent='Align the outer border and grid with the board. Tap Accept board to save.';
-}
-for(let [id,dx,dy,ds] of [['cropUp',0,-1,0],['cropDown',0,1,0],['cropLeft',-1,0,0],['cropRight',1,0,0],['cropSmaller',0,0,-1],['cropLarger',0,0,1]])$(id).onclick=()=>adjustCrop(dx,dy,ds);
-function restoreCrop(){
- try{
- let saved=JSON.parse(localStorage.getItem('emberBoardCrop'));
- if(!saved||Math.abs(saved.aspect-frame.width/frame.height)>.02)return false;
- candidate=saved.crop.map((v,i)=>v*(i===1?frame.height:frame.width));paintCandidate();
- $('selectionNote').textContent='Your saved crop. Check alignment, then accept or adjust.';return true;
- }catch(e){return false}
-}
-async function autoDetect(){
- if(detecting||!stream||video.readyState<2)return;
- detecting=true;$('findBoard').disabled=true;$('selectionNote').textContent='Looking for the board…';
- await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
- try{
- let canvas=document.createElement('canvas'),scale=Math.min(1,400/Math.max(video.videoWidth,video.videoHeight));
- canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
- let g=canvas.getContext('2d',{willReadFrequently:true});g.drawImage(video,0,0,canvas.width,canvas.height);
- let q=detectBoard(g.getImageData(0,0,canvas.width,canvas.height));
- if(!picker.open||!stream)return;
- if(q){candidate=[q.x/scale,q.y/scale,q.s/scale,q.s/scale];paintCandidate();$('selectionNote').textContent='Is this your board? Accept it or drag to correct the selection.'}
- else {$('selectionNote').textContent='No clear board found. Drag around the board to select it.';candidate=null;$('acceptBoard').disabled=true}
- }catch(e){$('selectionNote').textContent='Detection unavailable. Drag around the board instead.'}
- finally{detecting=false;$('findBoard').disabled=false}
-}
-$('auto').onclick=()=>{selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}};
-$('findBoard').onclick=autoDetect;
-// Screenshot reference 1320 by 2868, board bounds x=0, y=925, size=1320.
-function phonePreset(){
- if(!stream||video.readyState<2)return;
- let scale=Math.min(video.videoWidth/1320,video.videoHeight/2868);
- let offsetX=(video.videoWidth-1320*scale)/2,offsetY=(video.videoHeight-2868*scale)/2;
- candidate=[offsetX,offsetY+925*scale,1320*scale,1320*scale];
- paintCandidate();
- $('selectionNote').textContent='Your iPhone board preset. Check the green outline, then tap Accept board. Drag to adjust if the layout moved.';
-}
-$('phonePreset').onclick=phonePreset;
+const $ = id => document.getElementById(id);
+const video = $('captureSource');
+const previewCanvas = $('preview');
+const previewCtx = previewCanvas.getContext('2d');
+const scanCanvas = document.createElement('canvas');
+scanCanvas.width = 256;
+scanCanvas.height = 256;
+const ctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+const frame = $('frame');
+const fc = frame.getContext('2d');
+const picker = $('picker');
+const initial = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const apiBase = location.hostname.endsWith('.chatgpt.site') ? 'http://127.0.0.1:8765' : '';
 
-$('acceptBoard').onclick=()=>{
- if(!candidate||!stream)return;
- area=candidate.slice();
- try{localStorage.setItem('emberBoardCrop',JSON.stringify({aspect:frame.width/frame.height,crop:area.map((v,i)=>v/(i===1?frame.height:frame.width))}))}catch(e){}
- picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample();
- $('tracking').textContent='Board accepted. Confirm the position and orientation, then press Track moves.';
+let pos = initial;
+let flipped = false;
+let area = null;          // normalized { x, y, w, h } in [0..1]
+let candidate = null;     // normalized { x, y, w, h } while adjusting in picker
+let stream = null;
+let drag = null;
+let active = false;
+let serial = 0;
+let options = [];
+let stack = [];
+let last = '';
+let stable = 0;
+let baseline = null;
+let detecting = false;
+let popupMove = '';
+let selectedSquare = '';
+let pendingPromotions = [];
+let captureSourceKind = 'Screen sharing';
+let pickerLoopTimer = null;
+
+const pieces = f => BoardRender.parseBoardPieces(f);
+const nameAt = i => BoardRender.squareNameAt(i);
+const index = i => BoardRender.visualIndex(i, flipped);
+
+function hasLiveVideo() {
+ if (!stream || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return false;
+ return stream.getVideoTracks().some(t => t.readyState === 'live');
+}
+
+function waitForVideoReady(vid, timeoutMs = 8000, isCancelled = () => false) {
+ return new Promise(resolve => {
+  if (isCancelled()) return resolve(false);
+  if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) return resolve(true);
+  let settled = false;
+  const finish = ok => {
+   if (settled) return;
+   settled = true;
+   clearInterval(poll);
+   clearTimeout(timer);
+   for (const ev of ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize']) {
+    vid.removeEventListener(ev, check);
+   }
+   resolve(ok);
+  };
+  const check = () => {
+   if (isCancelled()) return finish(false);
+   if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) finish(true);
+  };
+  for (const ev of ['loadedmetadata', 'loadeddata', 'canplay', 'playing', 'resize']) {
+   vid.addEventListener(ev, check);
+  }
+  const poll = setInterval(check, 80);
+  const timer = setTimeout(() => finish(vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0), timeoutMs);
+ });
+}
+
+function clearPromotionPrompt() {
+ pendingPromotions = [];
+ const row = $('promoRow');
+ row.classList.remove('open');
+ row.replaceChildren();
+}
+
+function showPromotionPrompt(moves, sourceLabel) {
+ pendingPromotions = moves;
+ const row = $('promoRow');
+ row.replaceChildren();
+ const label = document.createElement('span');
+ label.textContent = (sourceLabel || 'Promotion') + ' on ' + moves[0].m.slice(2, 4) + ':';
+ row.append(label);
+ const names = { q: 'Queen', r: 'Rook', b: 'Bishop', n: 'Knight' };
+ for (const o of moves) {
+  const piece = o.m[4] || 'q';
+  const btn = document.createElement('button');
+  btn.className = piece === 'q' ? 'primary' : '';
+  btn.textContent = names[piece] || piece.toUpperCase();
+  btn.onclick = () => {
+   clearPromotionPrompt();
+   commitMove(o, 'Selected promotion ' + o.m);
+  };
+  row.append(btn);
+ }
+ row.classList.add('open');
+}
+
+function commitMove(o, statusText) {
+ selectedSquare = '';
+ stack.push(pos);
+ pos = o.n;
+ last = '';
+ stable = 0;
+ if (area && hasLiveVideo()) {
+  try { baseline = sample(); } catch {}
+ }
+ render('');
+ if (statusText) $('tracking').textContent = statusText;
+ analyze(pos);
+}
+
+function onSquareClick(sqName) {
+ if (!options.length) return;
+ clearPromotionPrompt();
+ if (selectedSquare) {
+  if (selectedSquare === sqName) {
+   selectedSquare = '';
+   render(popupMove);
+   return;
+  }
+  const matches = options.filter(o => o.m.slice(0, 2) === selectedSquare && o.m.slice(2, 4) === sqName);
+  if (matches.length === 1) {
+   pause();
+   commitMove(matches[0], area ? 'Manual move ' + matches[0].m + '. Press Track moves to resume.' : '');
+   return;
+  }
+  if (matches.length > 1) {
+   pause();
+   showPromotionPrompt(matches, 'Choose promotion');
+   return;
+  }
+ }
+ if (options.some(o => o.m.slice(0, 2) === sqName)) {
+  selectedSquare = sqName;
+ } else {
+  selectedSquare = '';
+ }
+ render(popupMove);
+}
+
+function render(move = '') {
+ popupMove = typeof move === 'string' ? move : '';
+ const fromSq = popupMove.length >= 4 ? popupMove.slice(0, 2) : '';
+ const toSq = popupMove.length >= 4 ? popupMove.slice(2, 4) : '';
+ const legalTargets = selectedSquare
+  ? new Set(options.filter(o => o.m.slice(0, 2) === selectedSquare).map(o => o.m.slice(2, 4)))
+  : null;
+ const board = pieces(pos);
+ const grid = $('grid');
+ grid.replaceChildren();
+ for (let j = 0; j < 64; j++) {
+  const i = index(j);
+  const p = board[i];
+  const n = nameAt(i);
+  const sq = document.createElement('div');
+  const isDark = ((j + (j >> 3)) & 1) === 1;
+  sq.className = 'sq ' + (isDark ? 'dark' : 'light');
+  if (n === fromSq || n === toSq) sq.classList.add('mark');
+  if (n === selectedSquare) sq.classList.add('selected');
+  if (legalTargets && legalTargets.has(n)) sq.classList.add('target');
+  sq.dataset.sq = n;
+  sq.onclick = () => onSquareClick(n);
+  if (p !== '.') sq.innerHTML = BoardRender.pieceSvgMarkup(p);
+  if (j % 8 === 0) {
+   const rLabel = document.createElement('span');
+   rLabel.className = 'coord coord-rank';
+   rLabel.textContent = n[1];
+   sq.append(rLabel);
+  }
+  if (j >= 56) {
+   const fLabel = document.createElement('span');
+   fLabel.className = 'coord coord-file';
+   fLabel.textContent = n[0];
+   sq.append(fLabel);
+  }
+  grid.append(sq);
+ }
+ $('arrowLayer').innerHTML = BoardRender.arrowSvgMarkup(popupMove, flipped);
+ $('turn').textContent = (pos.split(' ')[1] === 'w' ? 'White' : 'Black') + ' to move';
+ $('fen').value = pos;
+ drawLivePreview();
+ if (typeof drawPopup === 'function') drawPopup();
+ if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+}
+
+function buildOptions(fen, movesObj) {
+ const before = pieces(fen);
+ return Object.entries(movesObj || {}).map(([m, n]) => ({
+  m,
+  n,
+  changes: [...pieces(n)].flatMap((p, i) => (p === before[i] ? [] : [index(i)]))
+ }));
+}
+
+async function analyze(f) {
+ const id = ++serial;
+ selectedSquare = '';
+ clearPromotionPrompt();
+ popupMove = '';
+ options = [];
+ stable = 0;
+ last = '';
+ $('san').textContent = '…';
+ $('path').textContent = '';
+ $('note').textContent = 'Checking position…';
+ if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+ if (typeof drawPopup === 'function') drawPopup();
+ drawLivePreview();
+ try {
+  const r = await fetch(apiBase + '/move', {
+   method: 'POST',
+   headers: { 'Content-Type': 'application/json' },
+   body: JSON.stringify({ fen: f }),
+   signal: AbortSignal.timeout(30000)
+  });
+  const d = await r.json();
+  if (id !== serial) return;
+  if (d.error) {
+   $('note').textContent = d.error;
+   $('san').textContent = '—';
+   pause();
+   return;
+  }
+  pos = d.fen;
+  options = d.end ? [] : buildOptions(pos, d.moves);
+  render(d.best || '');
+  $('mode').textContent = d.mode;
+  $('san').textContent = d.san || '—';
+  $('path').textContent = d.best ? d.best.slice(0, 2) + ' → ' + d.best.slice(2) : (d.end || '');
+  $('note').textContent = d.mode.includes('missing')
+   ? 'Add your trusted notebook and Round 119 checkpoint beside board_ui.py and restart.'
+   : 'Round 119 preferences enabled.';
+  if (d.end) {
+   pause();
+   return;
+  }
+  if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+ } catch (e) {
+  if (id !== serial) return;
+  pause();
+  $('mode').textContent = 'Launcher offline';
+  $('note').textContent = 'Start the local engine below and reconnect.';
+  $('san').textContent = '—';
+ }
+}
+
+function pause() {
+ active = false;
+ stable = 0;
+ last = '';
+ clearPromotionPrompt();
+ if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+ $('track').textContent = 'Track moves';
+ if (area) $('tracking').textContent = 'Paused. Confirm the boards match, then press Track moves.';
+}
+
+$('retry').onclick = () => analyze(pos);
+$('flip').onclick = () => {
+ pause();
+ flipped = !flipped;
+ selectedSquare = '';
+ if (options.length) {
+  // Re-index existing legal move changes immediately for the flipped orientation.
+  options = options.map(o => ({ ...o, changes: o.changes.map(i => 63 - i) }));
+ }
+ render(popupMove);
+ if (!options.length) analyze(pos);
 };
-function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageData(0,0,256,256).data
- return Array.from({length:64},(_,i)=>{
- let o=4*((i>>3)*8192+i%8*32),v=[]
- for(let y=4;y<29;y+=2)for(let x=4;x<29;x+=2){
- let t=o+4*(256*y+x),l=(d[t]+2*d[t+1]+d[t+2])/4,b=(d[o+2056]+2*d[o+2057]+d[o+2058])/4
- v.push(Math.abs(l-b)<24?0:l>200?1:l<85?-1:(l-b)/180)}
- return v})}
-$('track').onclick=()=>{if(active)return pause();if(!options.length){$('tracking').textContent='Connect the engine and load a playable position first.';return}
- baseline=sample();active=true;if(typeof syncCaptureWorker==='function')syncCaptureWorker();stable=0;$('track').textContent='Pause';$('tracking').textContent='Watching for a legal move…'}
-let lastTrackedFrame=0;
-function processScreenFrame(){
- if(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled)return;
- if(!area||video.readyState<2||picker.open)return
- let nowTime=performance.now();if(nowTime-lastTrackedFrame<150)return;lastTrackedFrame=nowTime;
- let now=sample();if(!active||!options.length)return
- let delta=now.map((v,i)=>v.reduce((s,x,k)=>s+Math.abs(x-baseline[i][k]),0)/v.length)
- let changed=delta.flatMap((d,i)=>d>.105?[i]:[])
- let matches=options.filter(o=>o.changes.length==changed.length&&o.changes.every(i=>changed.includes(i)))
- if(matches.length!=1){stable=0;if(changed.length>=2)$('tracking').textContent='Ambiguous change. Check position or load FEN for promotion.';return}
- let o=matches[0];stable=last==o.m?stable+1:1;last=o.m;if(stable<3)return
- stack.push(pos);baseline=now;pos=o.n;render();$('tracking').textContent='Tracking · last move '+o.m;analyze(pos)
+$('apply').onclick = () => {
+ const nextFen = $('fen').value.trim();
+ if (!nextFen) return;
+ pause();
+ stack = [];
+ analyze(nextFen);
+};
+$('fen').addEventListener('keydown', e => {
+ if (e.key === 'Enter') $('apply').click();
+});
+$('undo').onclick = () => {
+ if (!stack.length) {
+  $('note').textContent = 'No previous move to undo.';
+  return;
+ }
+ pause();
+ pos = stack.pop();
+ render('');
+ analyze(pos);
+};
+$('reset').onclick = () => {
+ pause();
+ stack = [];
+ pos = initial;
+ render('');
+ analyze(pos);
+};
+
+function stopPickerLoop() {
+ if (pickerLoopTimer) {
+  clearInterval(pickerLoopTimer);
+  pickerLoopTimer = null;
+ }
 }
-setInterval(processScreenFrame,180);
-let captureFrameCount=0,lastCaptureFrameAt=0,lastCaptureMediaTime=-1,lastHealthTick=Date.now(),lifecycleLog=[];
-function captureEvent(name){
- lifecycleLog.push(new Date().toISOString().slice(11,19)+' '+name);
- lifecycleLog=lifecycleLog.slice(-12);
+
+function stop(optionsArg = {}) {
+ if (!optionsArg.keepVdo && typeof disconnectVdo === 'function') {
+  const wasVdo = captureSourceKind === 'VDO.Ninja native broadcast' && (stream || (typeof vdoReceiver !== 'undefined' && vdoReceiver));
+  disconnectVdo(wasVdo ? 'Disconnected. Paste a link and connect when ready.' : undefined);
+ }
+ if (typeof stopCaptureWorker === 'function') stopCaptureWorker();
+ stopPickerLoop();
+ pause();
+ const oldStream = stream;
+ stream = null;
+ if (oldStream) oldStream.getTracks().forEach(t => { try { t.stop(); } catch {} });
+ video.srcObject = null;
+ area = null;
+ candidate = null;
+ baseline = null;
+ lastCaptureFrameAt = 0;
+ captureFrameCount = 0;
+ lastCaptureMediaTime = -1;
+ if (picker.open) picker.close();
+ $('previewWrap').classList.remove('visible');
+ $('auto').disabled = $('crop').disabled = $('track').disabled = $('stop').disabled = true;
+ $('tracking').textContent = 'Sharing stopped.';
+ if (typeof drawPopup === 'function') drawPopup();
 }
-for(let event of ['pause','playing','waiting','stalled','ended','error'])video.addEventListener(event,()=>captureEvent('source '+event));
-document.addEventListener('visibilitychange',()=>captureEvent('page '+document.visibilityState));
-function noteCaptureFrame(){
- lastCaptureFrameAt=Date.now();captureFrameCount++;
+$('stop').onclick = () => stop();
+
+$('share').onclick = async () => {
+ if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+  $('tracking').textContent = 'Browser screen sharing isn’t supported on this device. Use the VDO.Ninja broadcast link section instead.';
+  return;
+ }
+ try {
+  stop();
+  captureSourceKind = 'Screen sharing';
+  const nextStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  stream = nextStream;
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = nextStream;
+  const captureTrack = nextStream.getVideoTracks()[0];
+  captureTrack.onended = () => {
+   if (stream !== nextStream) return;
+   stop();
+   $('tracking').textContent = 'Screen sharing ended. Tap Share screen to reconnect.';
+  };
+  captureTrack.onmute = () => {
+   if (stream !== nextStream) return;
+   captureEvent('track muted');
+   $('tracking').textContent = 'Screen sharing paused by the browser. The board will update when frames resume.';
+  };
+  captureTrack.onunmute = () => {
+   if (stream !== nextStream) return;
+   captureEvent('track unmuted');
+   video.play().catch(() => {});
+   if (active) $('tracking').textContent = 'Live screen frames resumed.';
+  };
+  await video.play();
+  const ready = await waitForVideoReady(video, 8000, () => stream !== nextStream);
+  if (stream !== nextStream) return;
+  if (!ready) {
+   $('tracking').textContent = 'Screen stream connected, waiting for first video frame…';
+  } else {
+   lastCaptureFrameAt = Date.now();
+  }
+  if (typeof startCaptureWorker === 'function') startCaptureWorker(captureTrack);
+  $('stop').disabled = $('crop').disabled = $('auto').disabled = false;
+  openBoardPicker({ autoRun: true });
+ } catch (e) {
+  $('tracking').textContent = 'Sharing unavailable or cancelled. Your browser may not support screen sharing.';
+ }
+};
+
+function syncFrameCanvasSize() {
+ if (!video.videoWidth || !video.videoHeight) return false;
+ if (frame.width !== video.videoWidth || frame.height !== video.videoHeight) {
+  frame.width = video.videoWidth;
+  frame.height = video.videoHeight;
+ }
+ return true;
 }
-function captureIsStale(){return !!stream&&(!lastCaptureFrameAt||Date.now()-lastCaptureFrameAt>2500)}
-setInterval(()=>{
- let now=Date.now();
- if(now-lastHealthTick>2500)captureEvent('page execution gap '+Math.round((now-lastHealthTick)/1000)+'s');
- lastHealthTick=now;
- if(stream&&!video.requestVideoFrameCallback&&video.currentTime!==lastCaptureMediaTime){lastCaptureMediaTime=video.currentTime;noteCaptureFrame()}
- let track=stream?.getVideoTracks()[0],age=lastCaptureFrameAt?((now-lastCaptureFrameAt)/1000).toFixed(1):'—';
- $('captureHealth').textContent=!stream?'Waiting for screen sharing.':track?.readyState==='ended'?'Screen broadcast ended. Share again.':track?.muted?'Screen broadcast is paused by the browser.':captureIsStale()?'No new screen frames. Return to Safari to resume.':'Live screen · '+age+'s since last frame';
- $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,input:captureSourceKind,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,displaySurface:track?.getSettings?.().displaySurface,directTrackWorker:typeof workerPipelineEnabled==='undefined'?false:workerPipelineEnabled,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
-},500);
-function onScreenVideoFrame(){
- noteCaptureFrame();
+
+function paintCandidate() {
+ if (!syncFrameCanvasSize()) {
+  fc.clearRect(0, 0, frame.width, frame.height);
+  return;
+ }
+ fc.drawImage(video, 0, 0, frame.width, frame.height);
+ if (!candidate) {
+  $('cropCoordinates').textContent = 'Drag across the 64 squares or click Auto-detect.';
+  $('acceptBoard').disabled = true;
+  return;
+ }
+ const rect = BoardRender.resolveAreaRect(candidate, frame.width, frame.height);
+ if (!rect) {
+  $('acceptBoard').disabled = true;
+  return;
+ }
+ const [x, y, w, h] = rect;
+ fc.fillStyle = 'rgba(0,0,0,0.56)';
+ fc.fillRect(0, 0, frame.width, frame.height);
+ fc.drawImage(video, x, y, w, h, x, y, w, h);
+ fc.strokeStyle = '#a9ecc8';
+ fc.lineWidth = Math.max(3, frame.width / 250);
+ fc.strokeRect(x, y, w, h);
+ fc.strokeStyle = 'rgba(255,255,255,0.48)';
+ fc.lineWidth = Math.max(1, frame.width / 1000);
+ for (let i = 1; i < 8; i++) {
+  fc.beginPath();
+  fc.moveTo(x + w * i / 8, y);
+  fc.lineTo(x + w * i / 8, y + h);
+  fc.moveTo(x, y + h * i / 8);
+  fc.lineTo(x + w, y + h * i / 8);
+  fc.stroke();
+ }
+ $('cropCoordinates').textContent = 'Left ' + Math.round(x) + ' · Top ' + Math.round(y) + ' · Size ' + Math.round(w) + '×' + Math.round(h) + ' px. Align the 8×8 grid with all 64 squares.';
+ $('acceptBoard').disabled = false;
+}
+
+function startPickerLoop() {
+ stopPickerLoop();
+ pickerLoopTimer = setInterval(() => {
+  if (!picker.open) return stopPickerLoop();
+  if (!drag && hasLiveVideo()) paintCandidate();
+ }, 90);
+}
+
+async function openBoardPicker({ autoRun = false } = {}) {
+ pause();
+ drag = null;
+ candidate = null;
+ $('acceptBoard').disabled = true;
+ if (!hasLiveVideo()) {
+  $('selectionNote').textContent = 'Waiting for live video frames…';
+  if (!picker.open) picker.showModal();
+  const ok = await waitForVideoReady(video, 6000, () => !picker.open || !stream);
+  if (!ok || !picker.open || !stream) return;
+ }
+ syncFrameCanvasSize();
+ if (!picker.open) picker.showModal();
+ startPickerLoop();
+ if (area) {
+  candidate = { ...area };
+  paintCandidate();
+  $('selectionNote').textContent = 'Adjust the board selection, then click Accept board.';
+ } else if (restoreCrop()) {
+  // Saved crop restored and painted.
+ } else {
+  paintCandidate();
+  if (autoRun) {
+   const found = await autoDetect();
+   if (!found && picker.open && stream && video.videoHeight / video.videoWidth > 1.8) {
+    phonePreset();
+   }
+  }
+ }
+}
+
+function selectArea() {
+ openBoardPicker({ autoRun: false });
+}
+
+picker.addEventListener('close', stopPickerLoop);
+$('crop').onclick = () => openBoardPicker({ autoRun: false });
+$('cancel').onclick = () => picker.close();
+
+function clampedPoint(e) {
+ const b = frame.getBoundingClientRect();
+ if (!b.width || !b.height) return [0, 0];
+ const x = Math.max(0, Math.min(frame.width, (e.clientX - b.left) * frame.width / b.width));
+ const y = Math.max(0, Math.min(frame.height, (e.clientY - b.top) * frame.height / b.height));
+ return [x, y];
+}
+
+function squareFromDrag(a, b, x, y) {
+ const dx = x - a;
+ const dy = y - b;
+ const rawSize = Math.max(Math.abs(dx), Math.abs(dy));
+ const maxRight = dx >= 0 ? frame.width - a : a;
+ const maxDown = dy >= 0 ? frame.height - b : b;
+ const size = Math.min(rawSize, maxRight, maxDown);
+ const left = dx >= 0 ? a : a - size;
+ const top = dy >= 0 ? b : b - size;
+ return [left, top, size, size];
+}
+
+frame.onpointerdown = e => {
+ if (!syncFrameCanvasSize()) return;
+ candidate = null;
+ $('acceptBoard').disabled = true;
+ drag = clampedPoint(e);
+ try { frame.setPointerCapture(e.pointerId); } catch {}
+};
+
+frame.onpointermove = e => {
+ if (!drag) return;
+ const [x, y] = clampedPoint(e);
+ const [left, top, w, h] = squareFromDrag(drag[0], drag[1], x, y);
+ fc.drawImage(video, 0, 0, frame.width, frame.height);
+ if (w >= 8) {
+  fc.fillStyle = 'rgba(0,0,0,0.45)';
+  fc.fillRect(0, 0, frame.width, frame.height);
+  fc.drawImage(video, left, top, w, h, left, top, w, h);
+  fc.strokeStyle = '#ffb343';
+  fc.lineWidth = Math.max(3, frame.width / 250);
+  fc.strokeRect(left, top, w, h);
+  fc.strokeStyle = 'rgba(255,255,255,0.45)';
+  fc.lineWidth = Math.max(1, frame.width / 1000);
+  for (let i = 1; i < 8; i++) {
+   fc.beginPath();
+   fc.moveTo(left + w * i / 8, top);
+   fc.lineTo(left + w * i / 8, top + h);
+   fc.moveTo(left, top + h * i / 8);
+   fc.lineTo(left + w, top + h * i / 8);
+   fc.stroke();
+  }
+ }
+};
+
+frame.onpointerup = e => {
+ if (!drag) return;
+ const [x, y] = clampedPoint(e);
+ const [a, b] = drag;
+ drag = null;
+ const [left, top, size] = squareFromDrag(a, b, x, y);
+ const minPx = Math.min(96, Math.max(48, Math.min(frame.width, frame.height) * 0.15));
+ if (size < minPx) {
+  paintCandidate();
+  $('selectionNote').textContent = 'Selection too small — drag a square across the full chess board.';
+  return;
+ }
+ candidate = BoardRender.normalizeArea([left, top, size, size], frame.width, frame.height);
+ paintCandidate();
+ $('selectionNote').textContent = 'Review the highlighted 8×8 grid, then click Accept board.';
+};
+
+frame.onpointercancel = () => {
+ drag = null;
+ paintCandidate();
+};
+
+function adjustCrop(dx, dy, ds) {
+ if (!candidate || !syncFrameCanvasSize()) return;
+ const [x, y, w, h] = BoardRender.resolveAreaRect(candidate, frame.width, frame.height);
+ const curSize = (w + h) / 2;
+ const step = curSize * Number($('cropStep').value);
+ const maxSquare = Math.min(frame.width, frame.height);
+ const size = Math.max(48, Math.min(maxSquare, curSize + ds * step));
+ const nx = Math.max(0, Math.min(frame.width - size, x + dx * step - (size - curSize) / 2));
+ const ny = Math.max(0, Math.min(frame.height - size, y + dy * step - (size - curSize) / 2));
+ candidate = BoardRender.normalizeArea([nx, ny, size, size], frame.width, frame.height);
+ paintCandidate();
+ $('selectionNote').textContent = 'Align the outer border and grid with the board. Click Accept board to save.';
+}
+
+for (const [id, dx, dy, ds] of [
+ ['cropUp', 0, -1, 0],
+ ['cropDown', 0, 1, 0],
+ ['cropLeft', -1, 0, 0],
+ ['cropRight', 1, 0, 0],
+ ['cropSmaller', 0, 0, -1],
+ ['cropLarger', 0, 0, 1]
+]) {
+ $(id).onclick = () => adjustCrop(dx, dy, ds);
+}
+
+function restoreCrop() {
+ try {
+  if (!syncFrameCanvasSize()) return false;
+  const saved = JSON.parse(localStorage.getItem('emberBoardCrop'));
+  if (!saved || !saved.aspect || Math.abs(saved.aspect - frame.width / frame.height) > 0.03) return false;
+  let norm = null;
+  if (saved.norm && typeof saved.norm === 'object') {
+   norm = BoardRender.normalizeArea(saved.norm, frame.width, frame.height);
+  } else if (Array.isArray(saved.crop) && saved.crop.length === 4) {
+   // Backwards compatibility with older saved format.
+   const [cx, cy, cw] = saved.crop;
+   const px = cx * frame.width;
+   const py = cy * frame.height;
+   const ps = cw * frame.width;
+   if (ps >= 48 && px >= 0 && py >= 0 && px + ps <= frame.width + 2 && py + ps <= frame.height + 2) {
+    norm = BoardRender.normalizeArea([px, py, ps, ps], frame.width, frame.height);
+   }
+  }
+  if (!norm) return false;
+  candidate = norm;
+  paintCandidate();
+  $('selectionNote').textContent = 'Restored your saved crop. Check alignment, then accept or Auto-detect.';
+  return true;
+ } catch {
+  return false;
+ }
+}
+
+async function autoDetect() {
+ if (detecting || !hasLiveVideo()) return false;
+ detecting = true;
+ $('findBoard').disabled = true;
+ $('selectionNote').textContent = 'Looking for the chess board…';
+ await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+ try {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const scale = Math.min(1, 400 / Math.max(vw, vh));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(vw * scale));
+  c.height = Math.max(1, Math.round(vh * scale));
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(video, 0, 0, c.width, c.height);
+  const q = detectBoard(g.getImageData(0, 0, c.width, c.height));
+  if (!picker.open || !stream) return false;
+  if (q) {
+   // Keep square in source video pixels by converting uniformly with actual scale.
+   const px = q.x * vw / c.width;
+   const py = q.y * vh / c.height;
+   const ps = Math.min(vw - px, vh - py, q.s * vw / c.width);
+   candidate = BoardRender.normalizeArea([px, py, ps, ps], vw, vh);
+   paintCandidate();
+   $('selectionNote').textContent = 'Board detected! Verify the 8×8 grid alignment, then click Accept board.';
+   return true;
+  } else {
+   $('selectionNote').textContent = 'No clear board found yet. Switch to your chess board or drag around it.';
+   candidate = null;
+   paintCandidate();
+   return false;
+  }
+ } catch (e) {
+  $('selectionNote').textContent = 'Detection unavailable. Drag around the board instead.';
+  return false;
+ } finally {
+  detecting = false;
+  $('findBoard').disabled = false;
+ }
+}
+
+$('auto').onclick = async () => {
+ await openBoardPicker({ autoRun: false });
+ if (!picker.open || !stream) return;
+ const found = await autoDetect();
+ if (!found && picker.open && stream && video.videoHeight / video.videoWidth > 1.8) {
+  phonePreset();
+ }
+};
+$('findBoard').onclick = () => autoDetect();
+
+// Reference iPhone Pro Max screenshot 1320x2868, board bounds x=0, y=925, size=1320.
+function phonePreset() {
+ if (!hasLiveVideo()) return;
+ const vw = video.videoWidth, vh = video.videoHeight;
+ const scale = Math.min(vw / 1320, vh / 2868);
+ const offsetX = (vw - 1320 * scale) / 2;
+ const offsetY = (vh - 2868 * scale) / 2;
+ const size = 1320 * scale;
+ candidate = BoardRender.normalizeArea([offsetX, offsetY + 925 * scale, size, size], vw, vh);
+ paintCandidate();
+ $('selectionNote').textContent = 'iPhone board preset applied. Adjust if needed, then click Accept board.';
+}
+$('phonePreset').onclick = phonePreset;
+
+$('acceptBoard').onclick = () => {
+ if (!candidate || !stream) return;
+ area = { ...candidate };
+ try {
+  if (video.videoWidth && video.videoHeight) {
+   localStorage.setItem('emberBoardCrop', JSON.stringify({
+    aspect: video.videoWidth / video.videoHeight,
+    norm: area
+   }));
+  }
+ } catch {}
+ picker.close();
+ $('previewWrap').classList.add('visible');
+ $('track').disabled = false;
+ pause();
+ drawLivePreview();
+ if (hasLiveVideo()) {
+  try { baseline = sample(); } catch {}
+ }
+ if (typeof drawPopup === 'function') drawPopup();
+ if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+ $('tracking').textContent = 'Board accepted. Confirm the live preview matches, then press Track moves.';
+};
+
+function drawLivePreview() {
+ if (!area || !hasLiveVideo()) return;
+ const rect = BoardRender.resolveAreaRect(area, video.videoWidth, video.videoHeight);
+ if (!rect) return;
+ const [sx, sy, sw, sh] = rect;
+ previewCtx.drawImage(video, sx, sy, sw, sh, 0, 0, previewCanvas.width, previewCanvas.height);
+ if (popupMove && popupMove.length >= 4) {
+  BoardRender.drawMoveArrow(previewCtx, popupMove, previewCanvas.width, flipped);
+ }
+}
+
+function sample() {
+ if (!area || !hasLiveVideo()) return null;
+ const rect = BoardRender.resolveAreaRect(area, video.videoWidth, video.videoHeight);
+ if (!rect) return null;
+ const [sx, sy, sw, sh] = rect;
+ ctx.drawImage(video, sx, sy, sw, sh, 0, 0, 256, 256);
+ return BoardRender.sampleBoardFeatures(ctx.getImageData(0, 0, 256, 256));
+}
+
+$('track').onclick = () => {
+ if (active) return pause();
+ if (!area) {
+  $('tracking').textContent = 'Select and accept the board crop first.';
+  return;
+ }
+ if (!options.length) {
+  $('tracking').textContent = 'Connect the engine and load a playable position first.';
+  return;
+ }
+ baseline = sample();
+ if (!baseline) {
+  $('tracking').textContent = 'Waiting for live video frames before tracking.';
+  return;
+ }
+ clearPromotionPrompt();
+ active = true;
+ stable = 0;
+ last = '';
+ if (typeof syncCaptureWorker === 'function') syncCaptureWorker();
+ $('track').textContent = 'Pause';
+ $('tracking').textContent = 'Watching for a legal move…';
+};
+
+let lastTrackedFrame = 0;
+function processScreenFrame() {
+ drawLivePreview();
+ if (typeof workerPipelineEnabled !== 'undefined' && workerPipelineEnabled) return;
+ if (!area || !hasLiveVideo() || picker.open) return;
+ const nowTime = performance.now();
+ if (nowTime - lastTrackedFrame < 140) return;
+ lastTrackedFrame = nowTime;
+ if (!active || !options.length) return;
+ const now = sample();
+ if (!now) return;
+ if (!baseline) { baseline = now; return; }
+ const match = BoardRender.matchLegalMove(baseline, now, options);
+ if (match.status === 'promotion') {
+  const key = 'promo:' + match.moves[0].m.slice(0, 4);
+  stable = last === key ? stable + 1 : 1;
+  last = key;
+  if (stable >= 3 && !pendingPromotions.length) {
+   $('tracking').textContent = 'Pawn promotion detected on ' + match.moves[0].m.slice(2, 4) + '. Choose piece below.';
+   showPromotionPrompt(match.moves, 'Detected promotion');
+  }
+  return;
+ }
+ if (match.status !== 'match') {
+  stable = 0;
+  last = '';
+  if (match.status === 'ambiguous') {
+   $('tracking').textContent = 'Ambiguous change (' + match.changedCount + ' squares). Wait for animation or check position.';
+  }
+  return;
+ }
+ const o = match.move;
+ stable = last === o.m ? stable + 1 : 1;
+ last = o.m;
+ if (stable < 3) return;
+ clearPromotionPrompt();
+ stack.push(pos);
+ baseline = now;
+ pos = o.n;
+ stable = 0;
+ last = '';
+ render('');
+ $('tracking').textContent = 'Tracking · last move ' + o.m;
+ analyze(pos);
+}
+
+setInterval(() => {
+ drawLivePreview();
  processScreenFrame();
- if(typeof drawPopup==='function'&&!(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled))drawPopup();
+}, 140);
+
+let captureFrameCount = 0;
+let lastCaptureFrameAt = 0;
+let lastCaptureMediaTime = -1;
+let lastHealthTick = Date.now();
+let lifecycleLog = [];
+
+function captureEvent(name) {
+ lifecycleLog.push(new Date().toISOString().slice(11, 19) + ' ' + name);
+ lifecycleLog = lifecycleLog.slice(-12);
+}
+
+for (const event of ['pause', 'playing', 'waiting', 'stalled', 'ended', 'error', 'resize']) {
+ video.addEventListener(event, () => {
+  if (event === 'resize') {
+   captureEvent('source resize ' + video.videoWidth + 'x' + video.videoHeight);
+   if (picker.open && !drag) paintCandidate();
+   drawLivePreview();
+   if (typeof drawPopup === 'function') drawPopup();
+  } else {
+   captureEvent('source ' + event);
+  }
+ });
+}
+document.addEventListener('visibilitychange', () => captureEvent('page ' + document.visibilityState));
+
+function noteCaptureFrame() {
+ lastCaptureFrameAt = Date.now();
+ captureFrameCount++;
+}
+
+function captureIsStale() {
+ // Only flag genuinely broken/paused streams — never falsely expire a healthy static chess board!
+ if (!stream) return false;
+ const track = stream.getVideoTracks()[0];
+ return !track || track.readyState === 'ended' || track.muted;
+}
+
+setInterval(() => {
+ const now = Date.now();
+ if (now - lastHealthTick > 2500) captureEvent('page execution gap ' + Math.round((now - lastHealthTick) / 1000) + 's');
+ lastHealthTick = now;
+ if (stream && !video.requestVideoFrameCallback && video.currentTime !== lastCaptureMediaTime) {
+  lastCaptureMediaTime = video.currentTime;
+  noteCaptureFrame();
+ }
+ const track = stream?.getVideoTracks()[0];
+ const age = lastCaptureFrameAt ? ((now - lastCaptureFrameAt) / 1000).toFixed(1) : '—';
+ $('captureHealth').textContent = !stream
+  ? 'Waiting for screen sharing.'
+  : track?.readyState === 'ended'
+   ? 'Screen broadcast ended. Share or reconnect.'
+   : track?.muted
+    ? 'Screen broadcast paused by the browser. Waiting for frames…'
+    : !video.videoWidth
+     ? 'Connected · waiting for first video frame…'
+     : 'Live screen (' + video.videoWidth + '×' + video.videoHeight + ') · last frame ' + age + 's ago';
+ $('captureDiagnostics').textContent = JSON.stringify({
+  page: document.visibilityState,
+  input: captureSourceKind,
+  resolution: video.videoWidth && video.videoHeight ? video.videoWidth + 'x' + video.videoHeight : 'pending',
+  frames: captureFrameCount,
+  lastFrameAgeSeconds: age,
+  sourcePaused: video.paused,
+  sourceReadyState: video.readyState,
+  trackState: track?.readyState,
+  trackMuted: track?.muted,
+  displaySurface: track?.getSettings?.().displaySurface,
+  directTrackWorker: typeof workerPipelineEnabled === 'undefined' ? false : workerPipelineEnabled,
+  popupMode: typeof popupVideo === 'undefined'
+   ? 'not loaded'
+   : popupVideo.webkitPresentationMode || (document.pictureInPictureElement ? 'picture-in-picture' : 'inline')
+ }, null, 2) + '\n' + lifecycleLog.join('\n');
+}, 500);
+
+function onScreenVideoFrame() {
+ noteCaptureFrame();
+ drawLivePreview();
+ processScreenFrame();
+ if (typeof drawPopup === 'function' && !(typeof workerPipelineEnabled !== 'undefined' && workerPipelineEnabled)) {
+  drawPopup();
+ }
  video.requestVideoFrameCallback(onScreenVideoFrame);
 }
-if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(onScreenVideoFrame);
-document.addEventListener('visibilitychange',()=>{
- if(document.visibilityState!=='visible'||!stream)return;
- let track=stream.getVideoTracks()[0];
- if(!track||track.readyState==='ended'){
-  $('tracking').textContent='iOS ended screen sharing. Tap Share screen to reconnect.';pause();return;
+if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(onScreenVideoFrame);
+
+document.addEventListener('visibilitychange', () => {
+ if (document.visibilityState !== 'visible' || !stream) return;
+ const track = stream.getVideoTracks()[0];
+ if (!track || track.readyState === 'ended') {
+  $('tracking').textContent = 'Screen sharing ended. Tap Share screen or reconnect.';
+  pause();
+  return;
  }
- video.play().catch(()=>{});
- if(typeof preparePopup==='function')preparePopup();
- if(typeof popupVideo!=='undefined'&&popupVideo.srcObject)popupVideo.play().catch(()=>{});
- if(track.muted)$('tracking').textContent='Screen sharing is paused by iOS. Waiting for frames…';
- else if(active)$('tracking').textContent='Tracking resumed. Check the position if moves were missed.';
+ video.play().catch(() => {});
+ if (typeof preparePopup === 'function') preparePopup();
+ if (typeof popupVideo !== 'undefined' && popupVideo.srcObject) popupVideo.play().catch(() => {});
+ if (track.muted) $('tracking').textContent = 'Screen sharing is paused. Waiting for frames…';
+ else if (active) $('tracking').textContent = 'Tracking resumed. Check the position if moves were missed.';
 });
-if(location.hostname=='127.0.0.1')$('download').hidden=true
-if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
-render();analyze(pos)
-</script><script src="/popup.js"></script><script src="/capture-pipeline.js"></script><script src="/vdo-input.js"></script></html>
+
+if (!location.hostname.endsWith('.chatgpt.site')) {
+ $('download').hidden = true;
+ if (location.hostname !== '127.0.0.1' && location.hostname !== 'localhost') {
+  $('engineInfo').textContent = 'V5 + Round 119 runs on this server. Your screen stays in your browser.';
+ } else {
+  $('engineInfo').textContent = 'Connected directly to your local Ember V5 service. Your screen stays in this browser.';
+ }
+}
+
+render();
+analyze(pos);
+</script>
+<script src="/popup.js"></script>
+<script src="/capture-pipeline.js"></script>
+<script src="/vdo-input.js"></script>
+</body>
+</html>

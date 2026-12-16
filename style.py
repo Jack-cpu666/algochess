@@ -9,13 +9,26 @@ import sys
 import chess
 import numpy as np
 
+root = Path(__file__).resolve().parent
 desktop = Path.home() / 'Desktop' / 'gghjfgfhj'
-notebook = Path(os.environ.get('ZERO_NOTEBOOK', desktop / 'ZeroChess-Upload.ipynb'))
-checkpoint = Path(os.environ.get('ZERO_CHECKPOINT', desktop / 'zero-round-000000119.npz'))
-cell = ''.join(json.loads(notebook.read_text())['cells'][2]['source'])
-core = next(node.args[0].value for node in ast.walk(ast.parse(cell))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-            and node.func.id == 'exec' and node.args and isinstance(node.args[0], ast.Constant))
+
+
+def _default_path(name):
+    return root / name if (root / name).is_file() else desktop / name
+
+
+notebook = Path(os.environ.get('ZERO_NOTEBOOK', _default_path('ZeroChess-Upload.ipynb')))
+checkpoint = Path(os.environ.get('ZERO_CHECKPOINT', _default_path('zero-round-000000119.npz')))
+cell = ''.join(json.loads(notebook.read_text(encoding='utf-8'))['cells'][2]['source'])
+core = next(
+    node.args[0].value
+    for node in ast.walk(ast.parse(cell))
+    if isinstance(node, ast.Call)
+    and isinstance(node.func, ast.Name)
+    and node.func.id == 'exec'
+    and node.args
+    and isinstance(node.args[0], ast.Constant)
+)
 model = {'__name__': 'zero_inference'}
 exec(core.split('# Compiled chess search.')[0], model)
 model['STANDARD_PIECES'] = True
@@ -28,6 +41,8 @@ with np.load(checkpoint, allow_pickle=False) as weights:
     net.pieces = model['PieceModel'](weights['piece_stats'])
 
 board = chess.Board()
+
+
 def preferences():
     legal = list(board.legal_moves)
     if not legal or board.is_game_over():
@@ -41,8 +56,30 @@ def preferences():
         bonuses[preferred] = 24
     return ' '.join(f'{move.uci()} {bonus}' for move, bonus in bonuses.items())
 
-with subprocess.Popen([str(Path(__file__).with_name('ember.exe' if os.name == 'nt' else 'ember'))], stdin=subprocess.PIPE,
-                      stdout=subprocess.PIPE, text=True) as engine:
+
+def parse_position(tokens):
+    if len(tokens) < 2:
+        return chess.Board()
+    moves_idx = tokens.index('moves') if 'moves' in tokens else len(tokens)
+    if tokens[1] == 'startpos':
+        b = chess.Board()
+    elif tokens[1] == 'fen':
+        fen_tokens = tokens[2:moves_idx]
+        b = chess.Board(' '.join(fen_tokens))
+    else:
+        b = chess.Board()
+    if moves_idx < len(tokens):
+        for move in tokens[moves_idx + 1:]:
+            b.push_uci(move)
+    return b
+
+
+with subprocess.Popen(
+    [str(Path(__file__).with_name('ember.exe' if os.name == 'nt' else 'ember'))],
+    stdin=subprocess.PIPE,
+    stdout=subprocess.PIPE,
+    text=True,
+) as engine:
     def send(message):
         print(message, file=engine.stdin, flush=True)
 
@@ -52,10 +89,7 @@ with subprocess.Popen([str(Path(__file__).with_name('ember.exe' if os.name == 'n
             continue
         command = tokens[0]
         if command == 'position':
-            board = chess.Board() if tokens[1] == 'startpos' else chess.Board(' '.join(tokens[2:8]))
-            if 'moves' in tokens:
-                for move in tokens[tokens.index('moves') + 1:]:
-                    board.push_uci(move)
+            board = parse_position(tokens)
         if command == 'go':
             send('style ' + preferences())
         send(line.rstrip())
