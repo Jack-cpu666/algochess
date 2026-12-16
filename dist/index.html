@@ -13,7 +13,7 @@
 <video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
 <div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Select manually</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
 <article><small>ENGINE CONNECTION</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
-<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
+<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=phonePreset>Use my iPhone board</button><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
 <script src="/detect-board.js"></script>
 <script>
 const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
@@ -56,7 +56,7 @@ render();analyze(pos)}
 function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
- try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();autoDetect()}
+ try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}
  catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
 function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal()}
 $('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
@@ -89,8 +89,19 @@ async function autoDetect(){
  }catch(e){$('selectionNote').textContent='Detection unavailable. Drag around the board instead.'}
  finally{detecting=false;$('findBoard').disabled=false}
 }
-$('auto').onclick=()=>{selectArea();autoDetect()};
+$('auto').onclick=()=>{selectArea();if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()};
 $('findBoard').onclick=autoDetect;
+// Screenshot reference 1320 by 2868, board bounds x=0, y=925, size=1320.
+function phonePreset(){
+ if(!stream||video.readyState<2)return;
+ let scale=Math.min(video.videoWidth/1320,video.videoHeight/2868);
+ let offsetX=(video.videoWidth-1320*scale)/2,offsetY=(video.videoHeight-2868*scale)/2;
+ candidate=[offsetX,offsetY+925*scale,1320*scale,1320*scale];
+ paintCandidate();
+ $('selectionNote').textContent='Your iPhone board preset. Check the green outline, then tap Accept board. Drag to adjust if the layout moved.';
+}
+$('phonePreset').onclick=phonePreset;
+
 $('acceptBoard').onclick=()=>{
  if(!candidate||!stream)return;
  area=candidate.slice();picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample();
