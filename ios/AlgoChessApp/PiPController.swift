@@ -117,8 +117,9 @@ final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureCo
 
     private func makeSampleBuffer(from image: UIImage) -> CMSampleBuffer? {
         guard let cgImage = image.cgImage else { return nil }
-        let width = 512
-        let height = 512
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
 
         var pixelBuffer: CVPixelBuffer?
         let attrs: [CFString: Any] = [

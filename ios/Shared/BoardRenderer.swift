@@ -92,6 +92,63 @@ public enum BoardRenderer {
         }
     }
 
+    /// Compact 2:1 landscape PiP image (440x220): half the height on iPhone PiP so it sits cleanly
+    /// above the chess board without covering squares, showing the mini live board + big move readout.
+    public static func renderCompactPiPImage(
+        liveBoard: CGImage?,
+        fen: String,
+        flipped: Bool,
+        move: String,
+        san: String
+    ) -> UIImage {
+        let w: CGFloat = 440
+        let h: CGFloat = 220
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: format)
+        return renderer.image { uictx in
+            let ctx = uictx.cgContext
+            UIColor(red: 16/255, green: 20/255, blue: 22/255, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+
+            // Left half: live cropped board (or rendered board) + move arrow
+            if let live = liveBoard {
+                UIImage(cgImage: live).draw(in: CGRect(x: 0, y: 0, width: h, height: h))
+            } else {
+                drawSyntheticBoard(in: ctx, fen: fen, size: h, flipped: flipped, move: move)
+            }
+            if move.count >= 4 {
+                drawMoveArrow(in: ctx, move: move, size: h, flipped: flipped)
+            }
+
+            // Right half: crisp move SAN + from -> to path
+            let panelX = h + 14
+            let panelW = w - h - 22
+            let mint = UIColor(red: 169/255, green: 236/255, blue: 200/255, alpha: 1)
+            let amber = UIColor(red: 1.0, green: 179/255, blue: 67/255, alpha: 1)
+
+            let sanText = (san.isEmpty ? "—" : san) as NSString
+            let sanFont = UIFont.systemFont(ofSize: 54, weight: .bold)
+            let sanAttrs: [NSAttributedString.Key: Any] = [.font: sanFont, .foregroundColor: mint]
+            let sanSize = sanText.size(withAttributes: sanAttrs)
+            sanText.draw(
+                at: CGPoint(x: panelX + max(0, (panelW - sanSize.width) / 2), y: 48),
+                withAttributes: sanAttrs
+            )
+
+            let pathStr = move.count >= 4 ? "\(move.prefix(2)) → \(move.dropFirst(2))" : "Watching…"
+            let pathText = pathStr as NSString
+            let pathFont = UIFont.monospacedSystemFont(ofSize: 24, weight: .semibold)
+            let pathAttrs: [NSAttributedString.Key: Any] = [.font: pathFont, .foregroundColor: amber]
+            let pathSize = pathText.size(withAttributes: pathAttrs)
+            pathText.draw(
+                at: CGPoint(x: panelX + max(0, (panelW - pathSize.width) / 2), y: 128),
+                withAttributes: pathAttrs
+            )
+        }
+    }
+
     public static func drawSyntheticBoard(in ctx: CGContext, fen: String, size: CGFloat, flipped: Bool, move: String) {
         let board = MoveTracker.parseBoardPieces(fen)
         let sq = size / 8.0

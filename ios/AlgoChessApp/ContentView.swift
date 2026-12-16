@@ -42,18 +42,8 @@ struct ContentView: View {
                         }
                         Spacer()
                         VStack(spacing: 8) {
-                            // Native Discord-style iOS full-screen broadcast picker
-                            HStack(spacing: 6) {
-                                BroadcastPickerView(preferredExtensionBundleID: "com.algochess.app.broadcast")
-                                    .frame(width: 36, height: 36)
-                                Text(vm.broadcastActive ? "Live" : "Share")
-                                    .font(.subheadline.bold())
-                                    .foregroundColor(Color(red: 16/255, green: 39/255, blue: 25/255))
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(accent)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            // Native Discord-style iOS full-screen broadcast button (entire button tappable + dynamic bundle ID!)
+                            BroadcastShareButton(isLive: vm.broadcastActive)
 
                             Button(vm.pip.isPiPActive ? "Close Pop-up" : "Pop-up Board") {
                                 vm.pip.togglePiP()
@@ -119,19 +109,28 @@ struct ContentView: View {
 
                 // Live Screenshared Board Preview & PiP Host (required on-screen for iOS PiP)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("LIVE BOARD & POP-UP PREVIEW (512×512)")
-                        .font(.caption2.monospaced().bold())
-                        .foregroundColor(accent)
+                    HStack {
+                        Text("LIVE POP-UP PREVIEW")
+                            .font(.caption2.monospaced().bold())
+                            .foregroundColor(accent)
+                        Spacer()
+                        Picker("Pop-up size", selection: $vm.compactPiP) {
+                            Text("Small (2:1)").tag(true)
+                            Text("Square (1:1)").tag(false)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 170)
+                    }
 
                     PiPHostView(displayLayer: vm.pip.displayLayer)
-                        .aspectRatio(1, contentMode: .fit)
-                        .frame(maxWidth: 260)
+                        .aspectRatio(vm.compactPiP ? 2.0 : 1.0, contentMode: .fit)
+                        .frame(maxWidth: vm.compactPiP ? 280 : 180)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.15), lineWidth: 1))
                         .frame(maxWidth: .infinity)
 
                     if vm.liveBoardImage == nil {
-                        Text("Tap Share above → AlgoChess Screen → Start Broadcast. Then switch to your chess app and tap Select Board.")
+                        Text("Tap Share Screen above → Start Broadcast (or use Control Center Screen Recording → hold → AlgoChess Screen). Pinch PiP to resize.")
                             .font(.footnote)
                             .foregroundColor(.secondary)
                     }

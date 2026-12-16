@@ -17,6 +17,7 @@ final class AppViewModel: ObservableObject {
     @Published var liveScreenImage: UIImage?
     @Published var crop: NormalizedCrop? = SharedState.crop
     @Published var showCropSheet: Bool = false
+    @Published var compactPiP: Bool = true
 
     let pip = BoardPiPController()
 
@@ -36,7 +37,16 @@ final class AppViewModel: ObservableObject {
 
         pip.startFeeding { [weak self] in
             guard let self = self else {
-                return BoardRenderer.renderBoardOnlyImage(liveBoard: nil, fen: SharedState.initialFEN, flipped: false, move: "")
+                return BoardRenderer.renderCompactPiPImage(liveBoard: nil, fen: SharedState.initialFEN, flipped: false, move: "", san: "—")
+            }
+            if self.compactPiP {
+                return BoardRenderer.renderCompactPiPImage(
+                    liveBoard: self.liveBoardImage?.cgImage,
+                    fen: self.fen,
+                    flipped: self.flipped,
+                    move: self.bestMove,
+                    san: self.san
+                )
             }
             return BoardRenderer.renderBoardOnlyImage(
                 liveBoard: self.liveBoardImage?.cgImage,
