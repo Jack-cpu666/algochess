@@ -9,6 +9,7 @@
 <section><div><article><div id=grid></div><div class=row><b id=turn></b><button id=flip>⇅ Flip board</button><button id=reset>New game</button></div></article>
 <details><summary>Load a position or correct tracking</summary><input id=fen aria-label="Position FEN"><button id=apply>Load FEN</button> <button id=undo>Undo move</button></details></div>
 <div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button> <button class=primary id=popup>Pop-up window</button><p id=popupStatus aria-live=polite></p><button id=showPopupPreview>Show/hide video preview</button><div id=popupPreview hidden></div></article>
+<article><small>IPHONE NATIVE SCREEN BROADCAST</small><p>1. Install <a href="https://apps.apple.com/us/app/vdo-ninja/id1607609685" target="_blank" rel="noopener">VDO.Ninja</a>. Choose SCREEN, connect and start its iOS screen broadcast.<br>2. Copy its viewer link, return here and paste it below. Use the normal VDO.Ninja mode with WHIP off.<br>3. Connect, accept the board, press Track moves and open Pop-up window before returning to chess.</p><label for=vdoLink>VDO.Ninja viewer link or Stream ID</label><input id=vdoLink maxlength=4096 type=text autocomplete=off autocapitalize=off spellcheck=false placeholder="https://vdo.ninja/?view=…"><button class=primary id=connectVdo>Connect iPhone broadcast</button><p id=vdoStatus aria-live=polite>Ready for your native screen feed.</p><p>The app broadcasts your screen through VDO.Ninja’s encrypted WebRTC connection. Treat the viewer link as private. Disconnecting here does not stop the broadcast in the app.</p></article>
 <article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
 <video id=captureSource muted playsinline controls style="display:block;width:100%;max-height:24vh;background:#101416;border-radius:10px"></video><p id=captureHealth aria-live=polite>Waiting for live screen frames.</p><details><summary>Capture diagnostics</summary><pre id=captureDiagnostics style="white-space:pre-wrap;font-size:11px"></pre></details><canvas id=preview width=256 height=256 style="display:none"></canvas>
 <div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Adjust board crop</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
@@ -18,7 +19,7 @@
 <script>
 const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
 const initial='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false,popupMove=""
+let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false,popupMove="",captureSourceKind="Safari screen sharing"
 const pieces=f=>f.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,n=>'.'.repeat(+n))
 const nameAt=i=>'abcdefgh'[i%8]+(8-(i>>3)),index=i=>flipped?63-i:i
 function render(move=''){
@@ -54,10 +55,10 @@ $('apply').onclick=()=>{pause();stack=[];analyze($('fen').value.trim())}
 $('undo').onclick=()=>{pause();analyze(stack.pop()||pos)}
 $('reset').onclick=()=>{pause();stack=[];pos=initial;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)}
-function stop(){if(typeof stopCaptureWorker==='function')stopCaptureWorker();pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
+function stop(){if(typeof disconnectVdo==='function')disconnectVdo();if(typeof stopCaptureWorker==='function')stopCaptureWorker();pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
- try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
+ try{if(stream)stop();captureSourceKind='Safari screen sharing';stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
  captureTrack.onended=()=>{stop();$('tracking').textContent='Screen sharing ended. Tap Share screen to reconnect.'};
  captureTrack.onmute=()=>{captureEvent('track muted');$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
  captureTrack.onunmute=()=>{captureEvent('track unmuted');video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
@@ -175,7 +176,7 @@ setInterval(()=>{
  if(stream&&!video.requestVideoFrameCallback&&video.currentTime!==lastCaptureMediaTime){lastCaptureMediaTime=video.currentTime;noteCaptureFrame()}
  let track=stream?.getVideoTracks()[0],age=lastCaptureFrameAt?((now-lastCaptureFrameAt)/1000).toFixed(1):'—';
  $('captureHealth').textContent=!stream?'Waiting for screen sharing.':track?.readyState==='ended'?'Screen broadcast ended. Share again.':track?.muted?'Screen broadcast is paused by the browser.':captureIsStale()?'No new screen frames. Return to Safari to resume.':'Live screen · '+age+'s since last frame';
- $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,directTrackWorker:typeof workerPipelineEnabled==='undefined'?false:workerPipelineEnabled,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
+ $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,input:captureSourceKind,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,displaySurface:track?.getSettings?.().displaySurface,directTrackWorker:typeof workerPipelineEnabled==='undefined'?false:workerPipelineEnabled,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
 },500);
 function onScreenVideoFrame(){
  noteCaptureFrame();
@@ -199,4 +200,4 @@ document.addEventListener('visibilitychange',()=>{
 if(location.hostname=='127.0.0.1')$('download').hidden=true
 if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)
-</script><script src="/popup.js"></script><script src="/capture-pipeline.js"></script></html>
+</script><script src="/popup.js"></script><script src="/capture-pipeline.js"></script><script src="/vdo-input.js"></script></html>

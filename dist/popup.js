@@ -34,6 +34,7 @@ function drawPopup(){
 }
 function preparePopup(){
  if(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled)return true;
+ if(typeof captureSourceKind!=='undefined'&&captureSourceKind==='VDO.Ninja native broadcast'&&popupVideo.srcObject===stream)return true;
  if(popupStream)return true;
  if(typeof popupCanvas.captureStream!=='function')return false;
  $('popupPreview').hidden=false;drawPopup();popupStream=popupCanvas.captureStream(12);popupVideo.srcObject=popupStream;

@@ -23,3 +23,13 @@ The Dockerfile builds the original Ember V5 binary and starts a single shared en
 Round 119 training metadata records policy samples from winning or drawing Stockfish moves during rounds 117–119. This model is used solely as the requested V5 style guide.
 
 The iPhone floating preview remains unfinished. This deployment setup adds hosted engine support.
+
+## Native iPhone screen input
+
+The iPhone can now publish a native screen broadcast using the free VDO.Ninja App Store app. Start SCREEN mode, select VDO.Ninja in Apple's broadcast picker, and copy the normal VDO.Ninja viewer link. Paste it into AlgoChess's iPhone native broadcast section and connect. Keep WHIP mode off. The broadcast supports background capture independently of Safari. Select the board, load the correct FEN if needed, enable tracking and open Picture in Picture. Native phone behavior still requires on-device verification.
+
+Video uses VDO.Ninja signaling and encrypted WebRTC transport, including relay infrastructure when required by the network. Treat the viewer link as a private viewing credential. The receiver does not store that link. Disconnecting AlgoChess does not stop the native broadcast in the phone app.
+
+## Third-party video transport
+
+The unmodified VDO.Ninja SDK 1.6.2 is included under dist/vendor, with its MPL-2.0 license and original source. Source and documentation are available at https://github.com/steveseguin/ninjasdk and https://sdk.vdo.ninja/. It handles media transport only and provides no Ember chess logic, weights or analysis.

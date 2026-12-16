@@ -18,7 +18,11 @@ async function startCaptureWorker(track){
  worker.onmessage=({data:d})=>{
   if(attempt!==capturePipelineGeneration)return;
   if(d.type==='supported'){
-   if(!d.supported){captureEvent('direct-track pipeline unavailable');worker.terminate();captureWorker=null;return}
+   if(!d.supported){captureEvent('direct-track pipeline unavailable');worker.terminate();captureWorker=null;
+   if(captureSourceKind==='VDO.Ninja native broadcast'){
+    clearInterval(popupTimer);popupVideo.srcObject=stream;popupVideo.play().catch(()=>{});
+    $('vdoStatus').textContent='Native feed connected. This browser supports the raw video popup, but worker arrows are unavailable.';
+   }return}
    try{copy=track.clone();syncCaptureWorker();worker.postMessage({type:'start',track:copy},[copy])}
    catch(e){copy?.stop();captureEvent('track transfer unavailable');stopCaptureWorker()}
   }else if(d.type==='output'){
