@@ -33,6 +33,7 @@ function drawPopup(){
  pg.fillText(typeof captureIsStale==='function'&&captureIsStale()?'Capture paused · return to Safari':popupMove?'Ember · '+popupMove.slice(0,2)+' → '+popupMove.slice(2):'Ember · waiting for suggestion',256,533);
 }
 function preparePopup(){
+ if(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled)return true;
  if(popupStream)return true;
  if(typeof popupCanvas.captureStream!=='function')return false;
  $('popupPreview').hidden=false;drawPopup();popupStream=popupCanvas.captureStream(12);popupVideo.srcObject=popupStream;

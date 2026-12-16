@@ -43,10 +43,10 @@ async function analyze(f){
  $('note').textContent=d.mode.includes('missing')?'Add your trusted notebook and Round 119 checkpoint beside board_ui.py and restart.':'Round 119 preferences enabled.'
  if(d.end){pause();return}
  let a=pieces(pos)
- options=Object.entries(d.moves).map(([m,n])=>({m,n,changes:[...pieces(n)].flatMap((p,i)=>p==a[i]?[]:[index(i)])}))
+ options=Object.entries(d.moves).map(([m,n])=>({m,n,changes:[...pieces(n)].flatMap((p,i)=>p==a[i]?[]:[index(i)])}));if(typeof syncCaptureWorker==='function')syncCaptureWorker()
  }catch(e){if(id!=serial)return;pause();$('mode').textContent='Launcher offline';$('note').textContent='Start the local engine below and reconnect.';$('san').textContent='—'}
 }
-function pause(){active=false;$('track').textContent='Track moves';if(area)$('tracking').textContent='Paused. Confirm the boards match, then track moves.'}
+function pause(){active=false;if(typeof syncCaptureWorker==='function')syncCaptureWorker();$('track').textContent='Track moves';if(area)$('tracking').textContent='Paused. Confirm the boards match, then track moves.'}
 $('retry').onclick=()=>analyze(pos)
 $('flip').onclick=()=>{pause();flipped=!flipped;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)}
@@ -54,14 +54,14 @@ $('apply').onclick=()=>{pause();stack=[];analyze($('fen').value.trim())}
 $('undo').onclick=()=>{pause();analyze(stack.pop()||pos)}
 $('reset').onclick=()=>{pause();stack=[];pos=initial;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)}
-function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
+function stop(){if(typeof stopCaptureWorker==='function')stopCaptureWorker();pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
  try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;let captureTrack=stream.getVideoTracks()[0];
  captureTrack.onended=()=>{stop();$('tracking').textContent='Screen sharing ended. Tap Share screen to reconnect.'};
  captureTrack.onmute=()=>{captureEvent('track muted');$('tracking').textContent='Screen sharing paused by the browser. The board will update when frames resume.'};
  captureTrack.onunmute=()=>{captureEvent('track unmuted');video.play().catch(()=>{});if(active)$('tracking').textContent='Live screen frames resumed.'};
-await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
+await video.play();if(typeof startCaptureWorker==='function')startCaptureWorker(captureTrack);$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();if(!candidate){if(video.videoHeight/video.videoWidth>1.8)phonePreset();else autoDetect()}}
  catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
 function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal();if(area){candidate=area.slice();paintCandidate()}else restoreCrop()}
 $('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
@@ -142,9 +142,10 @@ function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageDat
  v.push(Math.abs(l-b)<24?0:l>200?1:l<85?-1:(l-b)/180)}
  return v})}
 $('track').onclick=()=>{if(active)return pause();if(!options.length){$('tracking').textContent='Connect the engine and load a playable position first.';return}
- baseline=sample();active=true;stable=0;$('track').textContent='Pause';$('tracking').textContent='Watching for a legal move…'}
+ baseline=sample();active=true;if(typeof syncCaptureWorker==='function')syncCaptureWorker();stable=0;$('track').textContent='Pause';$('tracking').textContent='Watching for a legal move…'}
 let lastTrackedFrame=0;
 function processScreenFrame(){
+ if(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled)return;
  if(!area||video.readyState<2||picker.open)return
  let nowTime=performance.now();if(nowTime-lastTrackedFrame<150)return;lastTrackedFrame=nowTime;
  let now=sample();if(!active||!options.length)return
@@ -174,12 +175,12 @@ setInterval(()=>{
  if(stream&&!video.requestVideoFrameCallback&&video.currentTime!==lastCaptureMediaTime){lastCaptureMediaTime=video.currentTime;noteCaptureFrame()}
  let track=stream?.getVideoTracks()[0],age=lastCaptureFrameAt?((now-lastCaptureFrameAt)/1000).toFixed(1):'—';
  $('captureHealth').textContent=!stream?'Waiting for screen sharing.':track?.readyState==='ended'?'Screen broadcast ended. Share again.':track?.muted?'Screen broadcast is paused by the browser.':captureIsStale()?'No new screen frames. Return to Safari to resume.':'Live screen · '+age+'s since last frame';
- $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
+ $('captureDiagnostics').textContent=JSON.stringify({page:document.visibilityState,frames:captureFrameCount,lastFrameAgeSeconds:age,sourcePaused:video.paused,sourceReadyState:video.readyState,trackState:track?.readyState,trackMuted:track?.muted,directTrackWorker:typeof workerPipelineEnabled==='undefined'?false:workerPipelineEnabled,popupMode:typeof popupVideo==='undefined'?'not loaded':popupVideo.webkitPresentationMode||(document.pictureInPictureElement?'picture-in-picture':'inline')},null,2)+'\n'+lifecycleLog.join('\n');
 },500);
 function onScreenVideoFrame(){
  noteCaptureFrame();
  processScreenFrame();
- if(typeof drawPopup==='function')drawPopup();
+ if(typeof drawPopup==='function'&&!(typeof workerPipelineEnabled!=='undefined'&&workerPipelineEnabled))drawPopup();
  video.requestVideoFrameCallback(onScreenVideoFrame);
 }
 if(video.requestVideoFrameCallback)video.requestVideoFrameCallback(onScreenVideoFrame);
@@ -198,4 +199,4 @@ document.addEventListener('visibilitychange',()=>{
 if(location.hostname=='127.0.0.1')$('download').hidden=true
 if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)
-</script><script src="/popup.js"></script></html>
+</script><script src="/popup.js"></script><script src="/capture-pipeline.js"></script></html>
