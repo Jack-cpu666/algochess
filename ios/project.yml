@@ -23,12 +23,15 @@ targets:
       - path: Engine
       - path: Resources/round119.bin
         buildPhase: resources
+      - path: Resources/pieces.bin
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.algochess.app
         INFOPLIST_FILE: AlgoChessApp/Info.plist
         CODE_SIGN_ENTITLEMENTS: AlgoChessApp/AlgoChessApp.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: Engine/EmberBridge.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
     dependencies:
       - target: AlgoChessBroadcast
@@ -43,6 +46,8 @@ targets:
       - path: Shared
       - path: Engine
       - path: Resources/round119.bin
+        buildPhase: resources
+      - path: Resources/pieces.bin
         buildPhase: resources
     settings:
       base:

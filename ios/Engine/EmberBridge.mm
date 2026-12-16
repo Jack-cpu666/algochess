@@ -1,11 +1,16 @@
 #import "EmberBridge.h"
 #include "EmberEngine.hpp"
+#include "PieceScanner.hpp"
 
 @implementation EmberAnalysis
 @end
 
+@implementation BoardPieceScan
+@end
+
 @implementation EmberBridge {
     algochess::EmberEngine _engine;
+    algochess::PieceScanner _scanner;
 }
 
 + (instancetype)shared {
@@ -13,9 +18,13 @@
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         instance = [[EmberBridge alloc] init];
-        NSString *path = [[NSBundle mainBundle] pathForResource:@"round119" ofType:@"bin"];
-        if (path) {
-            [instance loadWeightsAtPath:path];
+        NSString *weightsPath = [[NSBundle mainBundle] pathForResource:@"round119" ofType:@"bin"];
+        if (weightsPath) {
+            [instance loadWeightsAtPath:weightsPath];
+        }
+        NSString *piecesPath = [[NSBundle mainBundle] pathForResource:@"pieces" ofType:@"bin"];
+        if (piecesPath) {
+            [instance loadPieceTemplatesAtPath:piecesPath];
         }
     });
     return instance;
@@ -25,8 +34,16 @@
     return _engine.loadRound119Weights(std::string([path UTF8String])) ? YES : NO;
 }
 
+- (BOOL)loadPieceTemplatesAtPath:(NSString *)path {
+    return _scanner.loadTemplates(std::string([path UTF8String])) ? YES : NO;
+}
+
 - (BOOL)hasRound119 {
     return _engine.hasRound119() ? YES : NO;
+}
+
+- (BOOL)hasPieceScanner {
+    return _scanner.isLoaded() ? YES : NO;
 }
 
 - (EmberAnalysis *)analyzeFEN:(NSString *)fen movetimeMs:(NSInteger)movetimeMs {
@@ -45,6 +62,35 @@
         dict[k] = v;
     }
     out.moves = dict;
+    return out;
+}
+
+- (BoardPieceScan *)scanBoard256RGBA:(NSData *)rgbaData
+                 orientationOverride:(NSInteger)orientationOverride
+                        fallbackTurn:(NSString *)fallbackTurn {
+    BoardPieceScan *out = [[BoardPieceScan alloc] init];
+    if (rgbaData.length < 256 * 256 * 4) {
+        out.valid = NO;
+        out.placement = @"";
+        out.fen = @"";
+        out.inferredTurn = @"w";
+        return out;
+    }
+    char turnChar = ([fallbackTurn isEqualToString:@"b"]) ? 'b' : 'w';
+    algochess::ScanResult r = _scanner.scanBoard256RGBA(
+        static_cast<const uint8_t *>(rgbaData.bytes),
+        (int)orientationOverride,
+        turnChar
+    );
+    out.valid = r.valid ? YES : NO;
+    out.placement = [NSString stringWithUTF8String:r.placement.c_str()];
+    out.fen = [NSString stringWithUTF8String:r.fen.c_str()];
+    out.whiteOnBottom = r.whiteOnBottom ? YES : NO;
+    out.inferredTurn = (r.inferredTurn == 'b') ? @"b" : @"w";
+    out.turnCertain = r.turnCertain ? YES : NO;
+    out.whiteCount = r.whiteCount;
+    out.blackCount = r.blackCount;
+    out.meanConfidence = r.meanConfidence;
     return out;
 }
 

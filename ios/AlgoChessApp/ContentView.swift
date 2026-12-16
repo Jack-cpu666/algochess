@@ -104,8 +104,9 @@ struct ContentView: View {
                     }
 
                     HStack {
-                        Text(vm.turnText)
+                        Button(vm.turnText) { vm.toggleSideToMove() }
                             .font(.subheadline.bold())
+                            .buttonStyle(.bordered)
                         Spacer()
                         Button("⇅ Flip") { vm.flipBoard() }.buttonStyle(.bordered)
                         Button("Undo") { vm.undoMove() }.buttonStyle(.bordered)
@@ -116,39 +117,38 @@ struct ContentView: View {
                 .background(card)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                // Live Screenshared Board Preview & Controls
+                // Live Screenshared Board Preview & PiP Host (required on-screen for iOS PiP)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("LIVE SCREENSHARE PREVIEW")
+                    Text("LIVE BOARD & POP-UP PREVIEW (512×512)")
                         .font(.caption2.monospaced().bold())
                         .foregroundColor(accent)
 
-                    if let live = vm.liveBoardImage {
-                        let rendered = BoardRenderer.renderBoardOnlyImage(
-                            liveBoard: live.cgImage,
-                            fen: vm.fen,
-                            flipped: vm.flipped,
-                            move: vm.bestMove,
-                            size: 512
-                        )
-                        Image(uiImage: rendered)
-                            .resizable()
-                            .aspectRatio(1, contentMode: .fit)
-                            .frame(maxWidth: 260)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text("Tap Share above to start iOS ReplayKit screen broadcast (just like Discord). Then select your board and press Track moves.")
+                    PiPHostView(displayLayer: vm.pip.displayLayer)
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.15), lineWidth: 1))
+                        .frame(maxWidth: .infinity)
+
+                    if vm.liveBoardImage == nil {
+                        Text("Tap Share above → AlgoChess Screen → Start Broadcast. Then switch to your chess app and tap Select Board.")
                             .font(.footnote)
                             .foregroundColor(.secondary)
                     }
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         Button("Select Board") {
                             vm.showCropSheet = true
                         }
                         .buttonStyle(.bordered)
 
-                        Button(vm.trackingActive ? "Pause Tracking" : "Track Moves") {
+                        Button("Scan Now") {
+                            vm.scanLiveBoardNow()
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(vm.liveBoardImage == nil)
+
+                        Button(vm.trackingActive ? "Pause Scan" : "Live Scan") {
                             vm.toggleTracking()
                         }
                         .buttonStyle(.borderedProminent)

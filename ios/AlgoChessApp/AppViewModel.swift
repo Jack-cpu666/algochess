@@ -30,6 +30,7 @@ final class AppViewModel: ObservableObject {
     init() {
         SharedState.fen = fen
         SharedState.flipped = flipped
+        SharedState.orientationOverride = -1
         SharedState.trackingActive = false
         analyze(fen)
 
@@ -46,7 +47,7 @@ final class AppViewModel: ObservableObject {
             )
         }
 
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: true) { [weak self] _ in
             self?.pollSharedState()
         }
     }
@@ -66,9 +67,13 @@ final class AppViewModel: ObservableObject {
         return "\(bestMove.prefix(2)) → \(bestMove.dropFirst(2))"
     }
 
-    var turnText: String {
+    var currentTurn: String {
         let parts = fen.split(separator: " ")
-        return (parts.count > 1 && parts[1] == "b") ? "Black to move" : "White to move"
+        return (parts.count > 1 && parts[1] == "b") ? "b" : "w"
+    }
+
+    var turnText: String {
+        currentTurn == "b" ? "Black to move" : "White to move"
     }
 
     func analyze(_ targetFEN: String) {
@@ -78,7 +83,7 @@ final class AppViewModel: ObservableObject {
         bestMove = ""
         statusNote = "Ember V5 + Round 119 thinking…"
         engineQueue.async { [weak self] in
-            let res = EmberBridge.shared().analyzeFEN(targetFEN, movetimeMs: 450)
+            let res = EmberBridge.shared().analyzeFEN(targetFEN, movetimeMs: 420)
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 if !res.error.isEmpty {
@@ -99,6 +104,48 @@ final class AppViewModel: ObservableObject {
                 self.pushSharedState()
             }
         }
+    }
+
+    /// Scans the current live cropped screenshared board directly into a FEN using the native C++ piece recognizer.
+    func scanLiveBoardNow() {
+        guard let cg = liveBoardImage?.cgImage else {
+            statusNote = "No live cropped board yet. Start Share and Select Board first."
+            return
+        }
+        statusNote = "Scanning pieces on board…"
+        let fallback = currentTurn
+        let overrideOrient = SharedState.orientationOverride
+        engineQueue.async { [weak self] in
+            guard let rgba = Self.render256RGBA(cg) else { return }
+            let scan = EmberBridge.shared().scanBoard256RGBA(
+                rgba,
+                orientationOverride: overrideOrient,
+                fallbackTurn: fallback
+            )
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                guard scan.valid else {
+                    self.statusNote = "Could not detect both kings — check board crop alignment."
+                    return
+                }
+                if overrideOrient == -1 {
+                    self.flipped = !scan.whiteOnBottom
+                }
+                self.undoStack.append(self.fen)
+                self.statusNote = "Detected \(scan.whiteCount + scan.blackCount) pieces (\(Int(scan.meanConfidence * 100))%). Analyzing…"
+                self.analyze(scan.fen)
+            }
+        }
+    }
+
+    func toggleSideToMove() {
+        var parts = fen.split(separator: " ").map(String.init)
+        guard parts.count >= 2 else { return }
+        let nextTurn = (parts[1] == "w") ? "b" : "w"
+        parts[1] = nextTurn
+        if parts.count >= 4 { parts[3] = "-" }
+        SharedState.preferredTurn = nextTurn
+        analyze(parts.joined(separator: " "))
     }
 
     func tapSquare(_ sq: String) {
@@ -131,6 +178,7 @@ final class AppViewModel: ObservableObject {
 
     func flipBoard() {
         flipped.toggle()
+        SharedState.orientationOverride = flipped ? 1 : 0
         selectedSquare = ""
         options = options.map { LegalMoveOption(uci: $0.uci, nextFEN: $0.nextFEN, changes: $0.changes.map { 63 - $0 }) }
         pushSharedState()
@@ -138,6 +186,7 @@ final class AppViewModel: ObservableObject {
 
     func resetGame() {
         trackingActive = false
+        SharedState.orientationOverride = -1
         undoStack.removeAll()
         fen = SharedState.initialFEN
         analyze(fen)
@@ -168,15 +217,16 @@ final class AppViewModel: ObservableObject {
         }
         trackingActive.toggle()
         pushSharedState()
-        statusNote = trackingActive ? "Watching live screen for legal moves…" : "Tracking paused."
+        statusNote = trackingActive ? "Live piece scanning active — switch to your chess app!" : "Live scan paused."
     }
 
     func applyCrop(_ newCrop: NormalizedCrop) {
         crop = newCrop
         SharedState.crop = newCrop
-        SharedState.stateRevision += 1
-        lastStateRev = SharedState.stateRevision
-        statusNote = "Board crop saved. Press Track moves and open Pop-up window."
+        SharedState.orientationOverride = -1
+        trackingActive = true
+        pushSharedState()
+        statusNote = "Board selected & Live Scan active! Open Pop-up Board and switch to your game."
     }
 
     private func pushSharedState() {
@@ -211,12 +261,39 @@ final class AppViewModel: ObservableObject {
             fen = SharedState.fen
             bestMove = SharedState.bestMove
             san = SharedState.san
+            flipped = SharedState.flipped
             statusNote = SharedState.statusNote
             trackingActive = SharedState.trackingActive
-            let analysis = EmberBridge.shared().analyzeFEN(fen, movetimeMs: 80)
-            if analysis.error.isEmpty {
-                options = MoveTracker.buildOptions(fen: analysis.fen, moves: analysis.moves, flipped: flipped)
+            let curFen = fen
+            let curFlipped = flipped
+            engineQueue.async { [weak self] in
+                let analysis = EmberBridge.shared().analyzeFEN(curFen, movetimeMs: 60)
+                if analysis.error.isEmpty {
+                    let opts = MoveTracker.buildOptions(fen: analysis.fen, moves: analysis.moves, flipped: curFlipped)
+                    DispatchQueue.main.async { self?.options = opts }
+                }
             }
         }
+    }
+
+    private static func render256RGBA(_ cgImage: CGImage) -> Data? {
+        let size = 256
+        var data = Data(count: size * size * 4)
+        let ok = data.withUnsafeMutableBytes { ptr -> Bool in
+            guard let base = ptr.baseAddress,
+                  let ctx = CGContext(
+                    data: base,
+                    width: size,
+                    height: size,
+                    bitsPerComponent: 8,
+                    bytesPerRow: size * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return true
+        }
+        return ok ? data : nil
     }
 }

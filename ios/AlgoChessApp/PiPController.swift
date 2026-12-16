@@ -1,8 +1,42 @@
 import Foundation
+import SwiftUI
 import AVKit
 import AVFoundation
 import CoreVideo
 import UIKit
+
+/// Hosts the AVSampleBufferDisplayLayer inside the active UIWindow hierarchy (required by iOS PiP).
+struct PiPHostView: UIViewRepresentable {
+    let displayLayer: AVSampleBufferDisplayLayer
+
+    func makeUIView(context: Context) -> PiPLayerContainerView {
+        let view = PiPLayerContainerView()
+        view.attach(displayLayer)
+        return view
+    }
+
+    func updateUIView(_ uiView: PiPLayerContainerView, context: Context) {
+        uiView.setNeedsLayout()
+    }
+}
+
+final class PiPLayerContainerView: UIView {
+    private weak var sampleLayer: AVSampleBufferDisplayLayer?
+
+    func attach(_ layer: AVSampleBufferDisplayLayer) {
+        if sampleLayer !== layer {
+            sampleLayer?.removeFromSuperlayer()
+            self.layer.addSublayer(layer)
+            sampleLayer = layer
+        }
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sampleLayer?.frame = bounds
+    }
+}
 
 /// Native iOS Picture-in-Picture controller rendering strictly a 512x512 chess board (no extra UI).
 final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureControllerDelegate, AVPictureInPictureSampleBufferPlaybackDelegate {
@@ -32,7 +66,7 @@ final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureCo
 
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? session.setActive(true)
     }
 
@@ -58,8 +92,17 @@ final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureCo
         if controller.isPictureInPictureActive {
             controller.stopPictureInPicture()
         } else {
+            configureAudioSession()
             pushNextFrame()
-            controller.startPictureInPicture()
+            if controller.isPictureInPicturePossible {
+                controller.startPictureInPicture()
+            } else {
+                // Retry once after a short delay once the sample buffer layer has rendered its first frame.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    self?.pushNextFrame()
+                    controller.startPictureInPicture()
+                }
+            }
         }
     }
 
@@ -125,8 +168,17 @@ final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureCo
             formatDescription: fmt,
             sampleTiming: &timing,
             sampleBufferOut: &sampleBuffer
-        ) == noErr else { return nil }
-        return sampleBuffer
+        ) == noErr, let sb = sampleBuffer else { return nil }
+
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: true) {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0), to: CFMutableDictionary.self)
+            CFDictionarySetValue(
+                dict,
+                Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                Unmanaged.passUnretained(kCFBooleanTrue).toOpaque()
+            )
+        }
+        return sb
     }
 
     // MARK: - AVPictureInPictureControllerDelegate
@@ -147,7 +199,7 @@ final class BoardPiPController: NSObject, ObservableObject, AVPictureInPictureCo
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         DispatchQueue.main.async {
             self.isPiPActive = false
-            self.pipStatus = error.localizedDescription
+            self.pipStatus = "PiP error: \(error.localizedDescription)"
         }
     }
 

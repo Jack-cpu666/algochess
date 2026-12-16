@@ -88,6 +88,20 @@ public enum SharedState {
         set { defaults.set(newValue, forKey: "flipped") }
     }
 
+    /// -1 = auto-detect from piece positions, 0 = white on bottom, 1 = black on bottom
+    public static var orientationOverride: Int {
+        get {
+            if defaults.object(forKey: "orientationOverride") == nil { return -1 }
+            return defaults.integer(forKey: "orientationOverride")
+        }
+        set { defaults.set(newValue, forKey: "orientationOverride") }
+    }
+
+    public static var preferredTurn: String {
+        get { defaults.string(forKey: "preferredTurn") ?? "w" }
+        set { defaults.set(newValue, forKey: "preferredTurn") }
+    }
+
     public static var trackingActive: Bool {
         get { defaults.bool(forKey: "trackingActive") }
         set { defaults.set(newValue, forKey: "trackingActive") }
