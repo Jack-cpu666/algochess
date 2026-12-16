@@ -11,13 +11,14 @@
 <div><article aria-live=polite><small>EMBER V5 / NEXT MOVE</small><div id=san>—</div><div id=path></div><p id=note></p><button id=retry>Reconnect</button></article>
 <article><small>SCREEN CAPTURE</small><p id=tracking>Choose a chess tab or window. Drag around the 64 squares, excluding borders. Match the board orientation and position before tracking.</p>
 <video muted playsinline hidden></video><canvas id=preview width=256 height=256 style="display:none"></canvas>
-<div class=row><button id=crop disabled>Reselect</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
-<article><small>LOCAL ENGINE</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
-<dialog id=picker><div class=row>Drag from one corner of the board to the opposite corner.<button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
+<div class=row><button id=auto disabled>Auto-detect board</button><button id=crop disabled>Select manually</button><button id=track disabled>Track moves</button><button id=stop disabled>Stop</button></div></article>
+<article><small>ENGINE CONNECTION</small><p>Run board_ui.py on this computer, then allow local network access. If blocked, use the <a href="http://127.0.0.1:8765/">local page</a>. Your screen stays in this browser.</p><a id=download href="AlgoChess.zip" download>Download launcher ↓</a><p>For practice, analysis and games that allow assistance.</p></article></div></section></main>
+<dialog id=picker><div class=row><span id=selectionNote>Drag around the board or use Auto-detect.</span><button id=findBoard>Auto-detect</button><button id=acceptBoard disabled class=primary>Accept board</button><button id=cancel>Cancel</button></div><canvas id=frame></canvas></dialog>
+<script src="/detect-board.js"></script>
 <script>
 const $=id=>document.getElementById(id),video=document.querySelector('video'),ctx=$('preview').getContext('2d',{willReadFrequently:true}),frame=$('frame'),fc=frame.getContext('2d')
 const initial='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline
+let pos=initial,flipped=false,area,stream,drag,active=false,serial=0,options=[],stack=[],last='',stable=0,baseline,candidate,detecting=false
 const pieces=f=>f.split(' ')[0].replaceAll('/','').replace(/[1-8]/g,n=>'.'.repeat(+n))
 const nameAt=i=>'abcdefgh'[i%8]+(8-(i>>3)),index=i=>flipped?63-i:i
 function render(move=''){
@@ -46,23 +47,55 @@ async function analyze(f){
 }
 function pause(){active=false;$('track').textContent='Track moves';if(area)$('tracking').textContent='Paused. Confirm the boards match, then track moves.'}
 $('retry').onclick=()=>analyze(pos)
-$('flip').onclick=()=>{pause();flipped=!flipped;render();analyze(pos)}
+$('flip').onclick=()=>{pause();flipped=!flipped;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
+render();analyze(pos)}
 $('apply').onclick=()=>{pause();stack=[];analyze($('fen').value.trim())}
 $('undo').onclick=()=>{pause();analyze(stack.pop()||pos)}
-$('reset').onclick=()=>{pause();stack=[];pos=initial;render();analyze(pos)}
-function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
+$('reset').onclick=()=>{pause();stack=[];pos=initial;if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
+render();analyze(pos)}
+function stop(){pause();stream?.getTracks().forEach(t=>t.stop());stream=null;area=null;picker.close();$('preview').style.display='none';$('auto').disabled=$('crop').disabled=$('track').disabled=$('stop').disabled=true;$('tracking').textContent='Sharing stopped.'}
 $('stop').onclick=stop
 $('share').onclick=async()=>{
- try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=false;selectArea()}
- catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Try desktop Chrome or Edge.'}}
-function selectArea(){pause();drag=null;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal()}
+ try{if(stream)stop();stream=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});video.srcObject=stream;stream.getVideoTracks()[0].onended=stop;await video.play();$('stop').disabled=$('crop').disabled=$('auto').disabled=false;selectArea();autoDetect()}
+ catch(e){$('tracking').textContent='Sharing unavailable or cancelled. Your browser may not support screen sharing.'}}
+function selectArea(){pause();drag=null;candidate=null;$('acceptBoard').disabled=true;frame.width=video.videoWidth;frame.height=video.videoHeight;fc.drawImage(video,0,0);picker.showModal()}
 $('crop').onclick=selectArea;$('cancel').onclick=()=>picker.close()
 function point(e){let b=frame.getBoundingClientRect();return [(e.clientX-b.left)*frame.width/b.width,(e.clientY-b.top)*frame.height/b.height]}
-frame.onpointerdown=e=>{drag=point(e);frame.setPointerCapture(e.pointerId)}
+frame.onpointerdown=e=>{candidate=null;$('acceptBoard').disabled=true;drag=point(e);frame.setPointerCapture(e.pointerId)}
 frame.onpointermove=e=>{if(!drag)return;let [x,y]=point(e);fc.drawImage(video,0,0);fc.strokeStyle='#ffb343';fc.lineWidth=5;fc.strokeRect(...drag,x-drag[0],y-drag[1])}
 frame.onpointerup=e=>{if(!drag)return;let [x,y]=point(e),[a,b]=drag,w=Math.abs(x-a),h=Math.abs(y-b);drag=null
  if(w<120||Math.abs(w-h)>w*.1||x<0||y<0||x>frame.width||y>frame.height){fc.drawImage(video,0,0);alert('Select a square board at least 120 pixels wide.');return}
- area=[Math.min(x,a),Math.min(y,b),w,h];picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample()}
+ candidate=[Math.min(x,a),Math.min(y,b),w,h];paintCandidate();$('selectionNote').textContent='Review the highlighted board, then accept it.'}
+function paintCandidate(){
+ fc.drawImage(video,0,0);
+ if(!candidate)return;
+ fc.fillStyle='#0008';fc.fillRect(0,0,frame.width,frame.height);
+ let [x,y,w,h]=candidate;
+ fc.drawImage(video,x,y,w,h,x,y,w,h);fc.strokeStyle='#a9ecc8';fc.lineWidth=Math.max(3,frame.width/250);fc.strokeRect(x,y,w,h);
+ $('acceptBoard').disabled=false;
+}
+async function autoDetect(){
+ if(detecting||!stream||video.readyState<2)return;
+ detecting=true;$('findBoard').disabled=true;$('selectionNote').textContent='Looking for the board…';
+ await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+ try{
+ let canvas=document.createElement('canvas'),scale=Math.min(1,400/Math.max(video.videoWidth,video.videoHeight));
+ canvas.width=Math.round(video.videoWidth*scale);canvas.height=Math.round(video.videoHeight*scale);
+ let g=canvas.getContext('2d',{willReadFrequently:true});g.drawImage(video,0,0,canvas.width,canvas.height);
+ let q=detectBoard(g.getImageData(0,0,canvas.width,canvas.height));
+ if(!picker.open||!stream)return;
+ if(q){candidate=[q.x/scale,q.y/scale,q.s/scale,q.s/scale];paintCandidate();$('selectionNote').textContent='Is this your board? Accept it or drag to correct the selection.'}
+ else {$('selectionNote').textContent='No clear board found. Drag around the board to select it.';candidate=null;$('acceptBoard').disabled=true}
+ }catch(e){$('selectionNote').textContent='Detection unavailable. Drag around the board instead.'}
+ finally{detecting=false;$('findBoard').disabled=false}
+}
+$('auto').onclick=()=>{selectArea();autoDetect()};
+$('findBoard').onclick=autoDetect;
+$('acceptBoard').onclick=()=>{
+ if(!candidate||!stream)return;
+ area=candidate.slice();picker.close();$('preview').style.display='block';$('track').disabled=false;pause();sample();
+ $('tracking').textContent='Board accepted. Confirm the position and orientation, then press Track moves.';
+};
 function sample(){ctx.drawImage(video,...area,0,0,256,256);let d=ctx.getImageData(0,0,256,256).data
  return Array.from({length:64},(_,i)=>{
  let o=4*((i>>3)*8192+i%8*32),v=[]
@@ -83,5 +116,6 @@ setInterval(()=>{
  stack.push(pos);baseline=now;pos=o.n;render();$('tracking').textContent='Tracking · last move '+o.m;analyze(pos)
 },180)
 if(location.hostname=='127.0.0.1')$('download').hidden=true
+if(location.hostname.endsWith('.onrender.com')){$('download').hidden=true;$('download').previousElementSibling.innerHTML='V5 + Round 119 runs on this server. Your screen stays in your browser.'}
 render();analyze(pos)
 </script></html>
