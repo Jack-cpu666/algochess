@@ -3,13 +3,16 @@ import CoreImage
 import UIKit
 
 /// Native iOS ReplayKit Broadcast Upload Extension.
-/// Captures the iPhone screen directly (like Discord), crops the chess board,
-/// recognizes every piece on all 64 squares (works mid-game or from move 1!),
-/// and runs Ember V5 + Round 119 on-device in the background.
+/// Captures the iPhone screen directly (like Discord), locks onto the 8x8 RoChess board edges,
+/// recognizes every piece on all 64 squares using exact 2-stage RoChess template matching,
+/// publishes the live detected fake board for debugging, and runs Ember V5 + Round 119 on-device.
 class SampleHandler: RPBroadcastSampleHandler {
     private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
     private var lastProcessTime: CFAbsoluteTime = 0
     private var lastFullFrameTime: CFAbsoluteTime = 0
+    private var lastRefineTime: CFAbsoluteTime = 0
+    private var lastRefinedSourceCrop: NormalizedCrop?
+    private var activeCrop: NormalizedCrop?
     private var pendingPlacement = ""
     private var stableCount = 0
     private var lastAnalyzedPlacement = ""
@@ -21,9 +24,14 @@ class SampleHandler: RPBroadcastSampleHandler {
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         SharedState.broadcastActive = true
         SharedState.statusNote = "Screen broadcast live."
+        SharedState.scannedPlacement = ""
+        SharedState.scanDebugText = "Waiting for board…"
+        SharedState.scanSeq += 1
         pendingPlacement = ""
         stableCount = 0
         lastAnalyzedPlacement = ""
+        lastRefinedSourceCrop = nil
+        activeCrop = nil
         knownRevision = -1
         syncFromSharedStateIfNeeded()
     }
@@ -62,16 +70,27 @@ class SampleHandler: RPBroadcastSampleHandler {
                 }
             }
 
-            // Auto-detect the board once if no crop is saved yet.
+            // Auto-detect the board once if no crop is saved yet (RoChess exact finder first!).
             if SharedState.crop == nil, let detected = BoardDetector.detect(in: cgImage) {
                 SharedState.crop = detected.crop
+                SharedState.trackingActive = true
+                lastRefinedSourceCrop = detected.crop
+                activeCrop = detected.crop
             }
 
-            guard let crop = SharedState.crop else {
+            guard let savedCrop = SharedState.crop else {
                 SharedState.frameSeq += 1
                 return
             }
 
+            // Snap any new/rough crop tightly to the exact 8x8 RoChess square edges.
+            if savedCrop != lastRefinedSourceCrop || activeCrop == nil {
+                lastRefinedSourceCrop = savedCrop
+                activeCrop = BoardDetector.refineRoChessCrop(savedCrop, in: cgImage)
+                lastRefineTime = now
+            }
+
+            let crop = activeCrop ?? savedCrop
             let rect = crop.pixelRect(width: cgImage.width, height: cgImage.height)
             guard let cropped = cgImage.cropping(to: rect) else { return }
 
@@ -87,13 +106,32 @@ class SampleHandler: RPBroadcastSampleHandler {
                 return
             }
 
-            guard let rgba256 = Self.render256RGBA(cropped) else { return }
-            let scan = EmberBridge.shared().scanBoard256RGBA(
-                rgba256,
+            guard let rgba352 = Self.render352RGBA(cropped) else { return }
+            let scan = EmberBridge.shared().scanBoard352RGBA(
+                rgba352,
                 orientationOverride: SharedState.orientationOverride,
                 fallbackTurn: lastAnalyzedTurn
             )
-            guard scan.valid, !scan.placement.isEmpty else { return }
+
+            // If confidence is low or kings are missing, periodically re-snap to RoChess grid edges
+            // (handles switching from AlgoChess to RoChess or scrolling the screen).
+            if (!scan.valid || scan.meanConfidence < 0.76) && (now - lastRefineTime >= 0.9) {
+                lastRefineTime = now
+                let reSnapped = BoardDetector.refineRoChessCrop(savedCrop, in: cgImage)
+                if reSnapped != crop {
+                    activeCrop = reSnapped
+                }
+            }
+
+            // ALWAYS publish the live detected placement so the fake RoChess pop-up board
+            // shows exactly what pieces are currently being detected for easy debugging!
+            publishLiveScanDebug(scan)
+
+            guard scan.valid, !scan.placement.isEmpty else {
+                pendingPlacement = ""
+                stableCount = 0
+                return
+            }
 
             if scan.placement == lastAnalyzedPlacement {
                 pendingPlacement = ""
@@ -108,12 +146,46 @@ class SampleHandler: RPBroadcastSampleHandler {
                 stableCount = 1
             }
 
-            // Require 2 consecutive matching scans (~0.32s) to ignore animations/dragging.
+            // Require 2 consecutive matching scans (~0.32s) to ignore piece dragging/animations.
             guard stableCount >= 2 else { return }
             stableCount = 0
             pendingPlacement = ""
 
             analyzeScannedPosition(scan)
+        }
+    }
+
+    private func publishLiveScanDebug(_ scan: BoardPieceScan) {
+        let totalPcs = scan.whiteCount + scan.blackCount
+        let hasWK = scan.placement.contains("K")
+        let hasBK = scan.placement.contains("k")
+        let debugText: String
+        if totalPcs == 0 {
+            debugText = "0 pcs"
+        } else if !hasWK && !hasBK {
+            debugText = "\(totalPcs) pcs · no K/k"
+        } else if !hasWK {
+            debugText = "\(totalPcs) pcs · no K"
+        } else if !hasBK {
+            debugText = "\(totalPcs) pcs · no k"
+        } else {
+            debugText = "\(totalPcs) pcs · \(Int((scan.meanConfidence * 100).rounded()))%"
+        }
+
+        let scanFlip: Bool
+        if SharedState.orientationOverride == -1 {
+            scanFlip = !scan.whiteOnBottom
+        } else {
+            scanFlip = (SharedState.orientationOverride == 1)
+        }
+
+        if SharedState.scannedPlacement != scan.placement
+            || SharedState.scanDebugText != debugText
+            || SharedState.scanFlipped != scanFlip {
+            SharedState.scannedPlacement = scan.placement
+            SharedState.scanDebugText = debugText
+            SharedState.scanFlipped = scanFlip
+            SharedState.scanSeq += 1
         }
     }
 
@@ -177,6 +249,8 @@ class SampleHandler: RPBroadcastSampleHandler {
         let analysis = EmberBridge.shared().analyzeFEN(finalFEN, movetimeMs: 380)
         if !analysis.error.isEmpty {
             SharedState.statusNote = "Scanned board invalid (\(analysis.error))"
+            SharedState.stateRevision += 1
+            knownRevision = SharedState.stateRevision
             return
         }
 
@@ -195,14 +269,14 @@ class SampleHandler: RPBroadcastSampleHandler {
         } else if let m = detectedMoveUCI {
             SharedState.statusNote = "Live scan · move \(m) → best \(analysis.san)"
         } else {
-            SharedState.statusNote = "Scanned \(totalPieces) pcs (\(Int(scan.meanConfidence * 100))%) · best \(analysis.san)"
+            SharedState.statusNote = "Scanned \(totalPieces) pcs (\(Int((scan.meanConfidence * 100).rounded()))%) · best \(analysis.san)"
         }
         SharedState.stateRevision += 1
         knownRevision = SharedState.stateRevision
     }
 
-    static func render256RGBA(_ cgImage: CGImage) -> Data? {
-        let size = 256
+    static func render352RGBA(_ cgImage: CGImage) -> Data? {
+        let size = 352
         var data = Data(count: size * size * 4)
         let ok = data.withUnsafeMutableBytes { ptr -> Bool in
             guard let base = ptr.baseAddress,
@@ -215,7 +289,7 @@ class SampleHandler: RPBroadcastSampleHandler {
                     space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else { return false }
-            ctx.interpolationQuality = .medium
+            ctx.interpolationQuality = .high
             ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
             return true
         }

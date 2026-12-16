@@ -107,12 +107,19 @@ struct ContentView: View {
                 .background(card)
                 .clipShape(RoundedRectangle(cornerRadius: 16))
 
-                // Live Screenshared Board Preview & PiP Host (required on-screen for iOS PiP)
+                // Fake Detected Board Preview & PiP Host (required on-screen for iOS PiP)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("LIVE POP-UP PREVIEW")
-                            .font(.caption2.monospaced().bold())
-                            .foregroundColor(accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("DETECTED BOARD (POP-UP)")
+                                .font(.caption2.monospaced().bold())
+                                .foregroundColor(accent)
+                            if !vm.scanDebugText.isEmpty {
+                                Text(vm.scanDebugText)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
+                        }
                         Spacer()
                         Picker("Pop-up size", selection: $vm.compactPiP) {
                             Text("Small (2:1)").tag(true)

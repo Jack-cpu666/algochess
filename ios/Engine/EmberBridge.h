@@ -31,7 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)hasRound119;
 - (BOOL)hasPieceScanner;
 - (EmberAnalysis *)analyzeFEN:(NSString *)fen movetimeMs:(NSInteger)movetimeMs;
-- (BoardPieceScan *)scanBoard256RGBA:(NSData *)rgbaData
+- (BoardPieceScan *)scanBoard352RGBA:(NSData *)rgbaData
                  orientationOverride:(NSInteger)orientationOverride
                         fallbackTurn:(NSString *)fallbackTurn;
 @end

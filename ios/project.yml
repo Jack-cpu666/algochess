@@ -25,6 +25,8 @@ targets:
         buildPhase: resources
       - path: Resources/pieces.bin
         buildPhase: resources
+      - path: Resources/pieces
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.algochess.app
@@ -48,6 +50,8 @@ targets:
       - path: Resources/round119.bin
         buildPhase: resources
       - path: Resources/pieces.bin
+        buildPhase: resources
+      - path: Resources/pieces
         buildPhase: resources
     settings:
       base:

@@ -65,11 +65,11 @@
     return out;
 }
 
-- (BoardPieceScan *)scanBoard256RGBA:(NSData *)rgbaData
+- (BoardPieceScan *)scanBoard352RGBA:(NSData *)rgbaData
                  orientationOverride:(NSInteger)orientationOverride
                         fallbackTurn:(NSString *)fallbackTurn {
     BoardPieceScan *out = [[BoardPieceScan alloc] init];
-    if (rgbaData.length < 256 * 256 * 4) {
+    if (rgbaData.length < 352 * 352 * 4) {
         out.valid = NO;
         out.placement = @"";
         out.fen = @"";
@@ -77,7 +77,7 @@
         return out;
     }
     char turnChar = ([fallbackTurn isEqualToString:@"b"]) ? 'b' : 'w';
-    algochess::ScanResult r = _scanner.scanBoard256RGBA(
+    algochess::ScanResult r = _scanner.scanBoard352RGBA(
         static_cast<const uint8_t *>(rgbaData.bytes),
         (int)orientationOverride,
         turnChar

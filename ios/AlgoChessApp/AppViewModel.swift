@@ -15,6 +15,9 @@ final class AppViewModel: ObservableObject {
     @Published var pendingPromotions: [LegalMoveOption] = []
     @Published var liveBoardImage: UIImage?
     @Published var liveScreenImage: UIImage?
+    @Published var scannedPlacement: String = ""
+    @Published var scanDebugText: String = ""
+    @Published var scanFlipped: Bool = false
     @Published var crop: NormalizedCrop? = SharedState.crop
     @Published var showCropSheet: Bool = false
     @Published var compactPiP: Bool = true
@@ -24,6 +27,7 @@ final class AppViewModel: ObservableObject {
     private var options: [LegalMoveOption] = []
     private var undoStack: [String] = []
     private var lastFrameSeq = -1
+    private var lastScanSeq = -1
     private var lastStateRev = -1
     private var syncTimer: Timer?
     private let engineQueue = DispatchQueue(label: "com.algochess.engine", qos: .userInitiated)
@@ -33,31 +37,50 @@ final class AppViewModel: ObservableObject {
         SharedState.flipped = flipped
         SharedState.orientationOverride = -1
         SharedState.trackingActive = false
+        SharedState.scannedPlacement = ""
+        SharedState.scanDebugText = ""
         analyze(fen)
 
+        // Pop-up window ALWAYS renders the fake detected RoChess board (NEVER raw screen video)
+        // so you can see exactly which pieces are being detected + the live move arrow.
         pip.startFeeding { [weak self] in
             guard let self = self else {
-                return BoardRenderer.renderCompactPiPImage(liveBoard: nil, fen: SharedState.initialFEN, flipped: false, move: "", san: "—")
+                return BoardRenderer.renderCompactPiPImage(
+                    fen: SharedState.initialFEN,
+                    flipped: false,
+                    move: "",
+                    san: "—"
+                )
             }
+            let useLiveScan = !self.scannedPlacement.isEmpty
+            let analyzedPlacement = self.fen.split(separator: " ").first.map(String.init) ?? ""
+            let scanMatchesAnalyzed = !useLiveScan || (self.scannedPlacement == analyzedPlacement)
+
+            let displayFen = useLiveScan ? self.scannedPlacement : self.fen
+            let displayFlipped = useLiveScan ? self.scanFlipped : self.flipped
+            let displayMove = scanMatchesAnalyzed ? self.bestMove : ""
+            let displaySan = scanMatchesAnalyzed ? self.san : "…"
+            let debugLabel = useLiveScan ? self.scanDebugText : (self.scanDebugText.isEmpty ? "Manual" : self.scanDebugText)
+
             if self.compactPiP {
                 return BoardRenderer.renderCompactPiPImage(
-                    liveBoard: self.liveBoardImage?.cgImage,
-                    fen: self.fen,
-                    flipped: self.flipped,
-                    move: self.bestMove,
-                    san: self.san
+                    fen: displayFen,
+                    flipped: displayFlipped,
+                    move: displayMove,
+                    san: displaySan,
+                    debugLabel: debugLabel,
+                    turnLabel: self.turnText
                 )
             }
             return BoardRenderer.renderBoardOnlyImage(
-                liveBoard: self.liveBoardImage?.cgImage,
-                fen: self.fen,
-                flipped: self.flipped,
-                move: self.bestMove,
+                fen: displayFen,
+                flipped: displayFlipped,
+                move: displayMove,
                 size: 512
             )
         }
 
-        syncTimer = Timer.scheduledTimer(withTimeInterval: 0.18, repeats: true) { [weak self] _ in
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: true) { [weak self] _ in
             self?.pollSharedState()
         }
     }
@@ -116,7 +139,7 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    /// Scans the current live cropped screenshared board directly into a FEN using the native C++ piece recognizer.
+    /// Scans the current live cropped screenshared board directly into a FEN using the exact RoChess C++ detector.
     func scanLiveBoardNow() {
         guard let cg = liveBoardImage?.cgImage else {
             statusNote = "No live cropped board yet. Start Share and Select Board first."
@@ -126,23 +149,40 @@ final class AppViewModel: ObservableObject {
         let fallback = currentTurn
         let overrideOrient = SharedState.orientationOverride
         engineQueue.async { [weak self] in
-            guard let rgba = Self.render256RGBA(cg) else { return }
-            let scan = EmberBridge.shared().scanBoard256RGBA(
+            guard let rgba = Self.render352RGBA(cg) else { return }
+            let scan = EmberBridge.shared().scanBoard352RGBA(
                 rgba,
                 orientationOverride: overrideOrient,
                 fallbackTurn: fallback
             )
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                let totalPcs = scan.whiteCount + scan.blackCount
+                let hasWK = scan.placement.contains("K")
+                let hasBK = scan.placement.contains("k")
+                self.scannedPlacement = scan.placement
+                self.scanFlipped = (overrideOrient == -1) ? !scan.whiteOnBottom : (overrideOrient == 1)
+                if totalPcs == 0 {
+                    self.scanDebugText = "0 pcs"
+                } else if !hasWK && !hasBK {
+                    self.scanDebugText = "\(totalPcs) pcs · no K/k"
+                } else if !hasWK {
+                    self.scanDebugText = "\(totalPcs) pcs · no K"
+                } else if !hasBK {
+                    self.scanDebugText = "\(totalPcs) pcs · no k"
+                } else {
+                    self.scanDebugText = "\(totalPcs) pcs · \(Int((scan.meanConfidence * 100).rounded()))%"
+                }
+
                 guard scan.valid else {
-                    self.statusNote = "Could not detect both kings — check board crop alignment."
+                    self.statusNote = "Detected \(self.scanDebugText) — check fake board & crop alignment."
                     return
                 }
                 if overrideOrient == -1 {
                     self.flipped = !scan.whiteOnBottom
                 }
                 self.undoStack.append(self.fen)
-                self.statusNote = "Detected \(scan.whiteCount + scan.blackCount) pieces (\(Int(scan.meanConfidence * 100))%). Analyzing…"
+                self.statusNote = "Detected \(totalPcs) pieces (\(Int((scan.meanConfidence * 100).rounded()))%). Analyzing…"
                 self.analyze(scan.fen)
             }
         }
@@ -182,13 +222,17 @@ final class AppViewModel: ObservableObject {
         undoStack.append(fen)
         selectedSquare = ""
         pendingPromotions = []
+        scannedPlacement = ""
+        scanDebugText = ""
         fen = opt.nextFEN
         analyze(fen)
     }
 
     func flipBoard() {
         flipped.toggle()
+        scanFlipped = flipped
         SharedState.orientationOverride = flipped ? 1 : 0
+        SharedState.scanFlipped = flipped
         selectedSquare = ""
         options = options.map { LegalMoveOption(uci: $0.uci, nextFEN: $0.nextFEN, changes: $0.changes.map { 63 - $0 }) }
         pushSharedState()
@@ -196,6 +240,8 @@ final class AppViewModel: ObservableObject {
 
     func resetGame() {
         trackingActive = false
+        scannedPlacement = ""
+        scanDebugText = ""
         SharedState.orientationOverride = -1
         undoStack.removeAll()
         fen = SharedState.initialFEN
@@ -208,6 +254,8 @@ final class AppViewModel: ObservableObject {
             return
         }
         trackingActive = false
+        scannedPlacement = ""
+        scanDebugText = ""
         fen = prev
         analyze(fen)
     }
@@ -216,6 +264,8 @@ final class AppViewModel: ObservableObject {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         trackingActive = false
+        scannedPlacement = ""
+        scanDebugText = ""
         undoStack.removeAll()
         analyze(trimmed)
     }
@@ -231,12 +281,18 @@ final class AppViewModel: ObservableObject {
     }
 
     func applyCrop(_ newCrop: NormalizedCrop) {
-        crop = newCrop
-        SharedState.crop = newCrop
+        let refined: NormalizedCrop
+        if let cg = liveScreenImage?.cgImage {
+            refined = BoardDetector.refineRoChessCrop(newCrop, in: cg)
+        } else {
+            refined = newCrop
+        }
+        crop = refined
+        SharedState.crop = refined
         SharedState.orientationOverride = -1
         trackingActive = true
         pushSharedState()
-        statusNote = "Board selected & Live Scan active! Open Pop-up Board and switch to your game."
+        statusNote = "Board locked & Live Scan active! Open Pop-up Board and switch to your game."
     }
 
     private func pushSharedState() {
@@ -254,6 +310,13 @@ final class AppViewModel: ObservableObject {
         broadcastActive = SharedState.broadcastActive
         if SharedState.crop != crop {
             crop = SharedState.crop
+        }
+        let sSeq = SharedState.scanSeq
+        if sSeq != lastScanSeq {
+            lastScanSeq = sSeq
+            scannedPlacement = SharedState.scannedPlacement
+            scanDebugText = SharedState.scanDebugText
+            scanFlipped = SharedState.scanFlipped
         }
         let seq = SharedState.frameSeq
         if seq != lastFrameSeq || (showCropSheet && liveScreenImage == nil) {
@@ -286,8 +349,8 @@ final class AppViewModel: ObservableObject {
         }
     }
 
-    private static func render256RGBA(_ cgImage: CGImage) -> Data? {
-        let size = 256
+    private static func render352RGBA(_ cgImage: CGImage) -> Data? {
+        let size = 352
         var data = Data(count: size * size * 4)
         let ok = data.withUnsafeMutableBytes { ptr -> Bool in
             guard let base = ptr.baseAddress,
@@ -300,7 +363,7 @@ final class AppViewModel: ObservableObject {
                     space: CGColorSpaceCreateDeviceRGB(),
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                   ) else { return false }
-            ctx.interpolationQuality = .medium
+            ctx.interpolationQuality = .high
             ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: size, height: size))
             return true
         }

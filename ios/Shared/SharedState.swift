@@ -117,6 +117,28 @@ public enum SharedState {
         set { defaults.set(newValue, forKey: "frameSeq") }
     }
 
+    public static var scanSeq: Int {
+        get { defaults.integer(forKey: "scanSeq") }
+        set { defaults.set(newValue, forKey: "scanSeq") }
+    }
+
+    /// Raw detected piece placement from the latest live frame (always updated, even if <2 kings,
+    /// so the fake RoChess pop-up board shows real-time debug detection).
+    public static var scannedPlacement: String {
+        get { defaults.string(forKey: "scannedPlacement") ?? "" }
+        set { defaults.set(newValue, forKey: "scannedPlacement") }
+    }
+
+    public static var scanDebugText: String {
+        get { defaults.string(forKey: "scanDebugText") ?? "" }
+        set { defaults.set(newValue, forKey: "scanDebugText") }
+    }
+
+    public static var scanFlipped: Bool {
+        get { defaults.bool(forKey: "scanFlipped") }
+        set { defaults.set(newValue, forKey: "scanFlipped") }
+    }
+
     public static var stateRevision: Int {
         get { defaults.integer(forKey: "stateRevision") }
         set { defaults.set(newValue, forKey: "stateRevision") }

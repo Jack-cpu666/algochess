@@ -2,13 +2,42 @@ import Foundation
 import CoreGraphics
 import UIKit
 
-/// Renders crisp 512x512 chess boards (board only, no chrome) and exact 7-vertex move arrows.
+/// Renders an exact RoChess-style fake chess board (showing the detected pieces, square colors,
+/// and move arrow) for the floating PiP pop-up so you can immediately see & debug what is detected.
 public enum BoardRenderer {
-    public static let lightSquare = UIColor(red: 228/255, green: 223/255, blue: 204/255, alpha: 1)
-    public static let darkSquare = UIColor(red: 114/255, green: 148/255, blue: 135/255, alpha: 1)
-    public static let markTint = UIColor(red: 1.0, green: 179/255, blue: 67/255, alpha: 0.34)
-    public static let arrowFill = UIColor(red: 1.0, green: 179/255, blue: 67/255, alpha: 0.92)
-    public static let arrowStroke = UIColor(red: 16/255, green: 20/255, blue: 22/255, alpha: 0.80)
+    // Exact RoChess square colors (RGB 227,234,242 & 94,127,160)
+    public static let lightSquare = UIColor(red: 227/255, green: 234/255, blue: 242/255, alpha: 1)
+    public static let darkSquare = UIColor(red: 94/255, green: 127/255, blue: 160/255, alpha: 1)
+    public static let lightLabelColor = UIColor(red: 72/255, green: 102/255, blue: 132/255, alpha: 0.9)
+    public static let darkLabelColor = UIColor(red: 235/255, green: 241/255, blue: 247/255, alpha: 0.9)
+    public static let markTint = UIColor(red: 1.0, green: 210/255, blue: 70/255, alpha: 0.44)
+    public static let arrowFill = UIColor(red: 1.0, green: 179/255, blue: 67/255, alpha: 0.94)
+    public static let arrowStroke = UIColor(red: 16/255, green: 20/255, blue: 22/255, alpha: 0.85)
+
+    private static let pieceStems: [Character: String] = [
+        "K": "white_king", "Q": "white_queen", "R": "white_rook",
+        "B": "white_bishop", "N": "white_knight", "P": "white_pawn",
+        "k": "black_king", "q": "black_queen", "r": "black_rook",
+        "b": "black_bishop", "n": "black_knight", "p": "black_pawn"
+    ]
+
+    private static let pieceCache: [Character: UIImage] = {
+        var dict: [Character: UIImage] = [:]
+        for (sym, stem) in pieceStems {
+            let url = Bundle.main.url(forResource: stem, withExtension: "png")
+                ?? Bundle.main.url(forResource: stem, withExtension: "png", subdirectory: "pieces")
+            if let url = url, let img = UIImage(contentsOfFile: url.path) {
+                dict[sym] = img
+            } else if let img = UIImage(named: stem) {
+                dict[sym] = img
+            }
+        }
+        return dict
+    }()
+
+    public static func pieceImage(for piece: Character) -> UIImage? {
+        pieceCache[piece]
+    }
 
     public static func squareCenter(_ sq: String, size: CGFloat, flipped: Bool) -> CGPoint? {
         guard sq.count >= 2 else { return nil }
@@ -61,14 +90,14 @@ public enum BoardRenderer {
         ctx.closePath()
         ctx.setFillColor(arrowFill.cgColor)
         ctx.setStrokeColor(arrowStroke.cgColor)
-        ctx.setLineWidth(max(2.0, sq * 0.055))
+        ctx.setLineWidth(max(1.8, sq * 0.055))
         ctx.setLineJoin(.round)
         ctx.drawPath(using: .fillStroke)
         ctx.restoreGState()
     }
 
+    /// Square 1:1 PiP image: strictly the fake detected RoChess board + best move arrow.
     public static func renderBoardOnlyImage(
-        liveBoard: CGImage?,
         fen: String,
         flipped: Bool,
         move: String,
@@ -81,11 +110,7 @@ public enum BoardRenderer {
         return renderer.image { uictx in
             let ctx = uictx.cgContext
             let sz = CGFloat(size)
-            if let live = liveBoard {
-                UIImage(cgImage: live).draw(in: CGRect(x: 0, y: 0, width: sz, height: sz))
-            } else {
-                drawSyntheticBoard(in: ctx, fen: fen, size: sz, flipped: flipped, move: move)
-            }
+            drawSyntheticBoard(in: ctx, fen: fen, size: sz, flipped: flipped, move: move, showCoords: true)
             if move.count >= 4 {
                 drawMoveArrow(in: ctx, move: move, size: sz, flipped: flipped)
             }
@@ -93,13 +118,14 @@ public enum BoardRenderer {
     }
 
     /// Compact 2:1 landscape PiP image (440x220): half the height on iPhone PiP so it sits cleanly
-    /// above the chess board without covering squares, showing the mini live board + big move readout.
+    /// above the chess board, showing the fake detected RoChess board on the left + move & scan debug info on the right.
     public static func renderCompactPiPImage(
-        liveBoard: CGImage?,
         fen: String,
         flipped: Bool,
         move: String,
-        san: String
+        san: String,
+        debugLabel: String = "",
+        turnLabel: String = ""
     ) -> UIImage {
         let w: CGFloat = 440
         let h: CGFloat = 220
@@ -112,28 +138,40 @@ public enum BoardRenderer {
             UIColor(red: 16/255, green: 20/255, blue: 22/255, alpha: 1).setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
 
-            // Left half: live cropped board (or rendered board) + move arrow
-            if let live = liveBoard {
-                UIImage(cgImage: live).draw(in: CGRect(x: 0, y: 0, width: h, height: h))
-            } else {
-                drawSyntheticBoard(in: ctx, fen: fen, size: h, flipped: flipped, move: move)
-            }
+            // Left half: exact fake RoChess board of detected pieces + move arrow
+            drawSyntheticBoard(in: ctx, fen: fen, size: h, flipped: flipped, move: move, showCoords: false)
             if move.count >= 4 {
                 drawMoveArrow(in: ctx, move: move, size: h, flipped: flipped)
             }
 
-            // Right half: crisp move SAN + from -> to path
-            let panelX = h + 14
-            let panelW = w - h - 22
+            // Right half: scan debug badge + big SAN + from -> to path + turn label
+            let panelX = h + 10
+            let panelW = w - h - 18
             let mint = UIColor(red: 169/255, green: 236/255, blue: 200/255, alpha: 1)
             let amber = UIColor(red: 1.0, green: 179/255, blue: 67/255, alpha: 1)
+            let dim = UIColor(red: 170/255, green: 184/255, blue: 196/255, alpha: 1)
+
+            if !debugLabel.isEmpty {
+                let dbg = debugLabel as NSString
+                let isWarning = debugLabel.contains("no ") || debugLabel.contains("0 pcs")
+                let dbgFont = UIFont.monospacedSystemFont(ofSize: 15, weight: .semibold)
+                let dbgAttrs: [NSAttributedString.Key: Any] = [
+                    .font: dbgFont,
+                    .foregroundColor: isWarning ? amber : dim
+                ]
+                let dbgSize = dbg.size(withAttributes: dbgAttrs)
+                dbg.draw(
+                    at: CGPoint(x: panelX + max(0, (panelW - dbgSize.width) / 2), y: 14),
+                    withAttributes: dbgAttrs
+                )
+            }
 
             let sanText = (san.isEmpty ? "—" : san) as NSString
-            let sanFont = UIFont.systemFont(ofSize: 54, weight: .bold)
+            let sanFont = UIFont.systemFont(ofSize: 52, weight: .bold)
             let sanAttrs: [NSAttributedString.Key: Any] = [.font: sanFont, .foregroundColor: mint]
             let sanSize = sanText.size(withAttributes: sanAttrs)
             sanText.draw(
-                at: CGPoint(x: panelX + max(0, (panelW - sanSize.width) / 2), y: 48),
+                at: CGPoint(x: panelX + max(0, (panelW - sanSize.width) / 2), y: 46),
                 withAttributes: sanAttrs
             )
 
@@ -143,13 +181,31 @@ public enum BoardRenderer {
             let pathAttrs: [NSAttributedString.Key: Any] = [.font: pathFont, .foregroundColor: amber]
             let pathSize = pathText.size(withAttributes: pathAttrs)
             pathText.draw(
-                at: CGPoint(x: panelX + max(0, (panelW - pathSize.width) / 2), y: 128),
+                at: CGPoint(x: panelX + max(0, (panelW - pathSize.width) / 2), y: 122),
                 withAttributes: pathAttrs
             )
+
+            if !turnLabel.isEmpty {
+                let tText = turnLabel as NSString
+                let tFont = UIFont.systemFont(ofSize: 16, weight: .medium)
+                let tAttrs: [NSAttributedString.Key: Any] = [.font: tFont, .foregroundColor: dim]
+                let tSize = tText.size(withAttributes: tAttrs)
+                tText.draw(
+                    at: CGPoint(x: panelX + max(0, (panelW - tSize.width) / 2), y: 174),
+                    withAttributes: tAttrs
+                )
+            }
         }
     }
 
-    public static func drawSyntheticBoard(in ctx: CGContext, fen: String, size: CGFloat, flipped: Bool, move: String) {
+    public static func drawSyntheticBoard(
+        in ctx: CGContext,
+        fen: String,
+        size: CGFloat,
+        flipped: Bool,
+        move: String,
+        showCoords: Bool = true
+    ) {
         let board = MoveTracker.parseBoardPieces(fen)
         let sq = size / 8.0
         let fromSq = move.count >= 4 ? String(move.prefix(2)) : ""
@@ -158,10 +214,12 @@ public enum BoardRenderer {
 
         for j in 0..<64 {
             let i = flipped ? 63 - j : j
-            let x = CGFloat(j % 8) * sq
-            let y = CGFloat(j >> 3) * sq
+            let col = j % 8
+            let row = j >> 3
+            let x = CGFloat(col) * sq
+            let y = CGFloat(row) * sq
             let rect = CGRect(x: x, y: y, width: sq, height: sq)
-            let isDark = ((j + (j >> 3)) & 1) == 1
+            let isDark = ((row + col) & 1) == 1
             ctx.setFillColor((isDark ? darkSquare : lightSquare).cgColor)
             ctx.fill(rect)
 
@@ -171,14 +229,46 @@ public enum BoardRenderer {
                 ctx.fill(rect)
             }
 
+            if showCoords {
+                let lblFont = UIFont.monospacedSystemFont(ofSize: max(8, sq * 0.2), weight: .bold)
+                let lblColor = isDark ? darkLabelColor : lightLabelColor
+                let lblAttrs: [NSAttributedString.Key: Any] = [.font: lblFont, .foregroundColor: lblColor]
+                if col == 0 {
+                    ("\(8 - (i >> 3))" as NSString).draw(at: CGPoint(x: x + 2, y: y + 1), withAttributes: lblAttrs)
+                }
+                if row == 7 {
+                    let fStr = String(files[i % 8]) as NSString
+                    let fSize = fStr.size(withAttributes: lblAttrs)
+                    fStr.draw(at: CGPoint(x: x + sq - fSize.width - 2, y: y + sq - fSize.height - 1), withAttributes: lblAttrs)
+                }
+            }
+
             let p = board[i]
             if p != "." {
-                drawPieceToken(in: ctx, piece: p, rect: rect)
+                drawPieceSprite(in: ctx, piece: p, rect: rect)
             }
         }
     }
 
-    /// Draws unmistakable high-contrast white/black chess pieces (never emoji pawns).
+    /// Draws the exact RoChess transparent piece sprite scaled proportionally to a 66x66 RoChess square.
+    public static func drawPieceSprite(in ctx: CGContext, piece: Character, rect: CGRect) {
+        if let img = pieceImage(for: piece) {
+            let refScale = rect.width / 66.0
+            let drawW = min(rect.width * 0.94, img.size.width * refScale)
+            let drawH = min(rect.height * 0.96, img.size.height * refScale)
+            let drawRect = CGRect(
+                x: rect.midX - drawW * 0.5,
+                y: rect.midY - drawH * 0.5,
+                width: drawW,
+                height: drawH
+            )
+            img.draw(in: drawRect)
+            return
+        }
+        drawPieceToken(in: ctx, piece: piece, rect: rect)
+    }
+
+    /// Fallback high-contrast piece badge if sprites are unavailable.
     public static func drawPieceToken(in ctx: CGContext, piece: Character, rect: CGRect) {
         let isWhite = piece.isUppercase
         let inset = rect.insetBy(dx: rect.width * 0.12, dy: rect.height * 0.12)

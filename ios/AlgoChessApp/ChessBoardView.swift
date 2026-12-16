@@ -30,14 +30,15 @@ struct ChessBoardView: View {
                                 let piece = board[i]
 
                                 ZStack {
+                                    // Exact RoChess square colors (RGB 227,234,242 & 94,127,160)
                                     Rectangle()
                                         .fill(isDark
-                                              ? Color(red: 114/255, green: 148/255, blue: 135/255)
-                                              : Color(red: 228/255, green: 223/255, blue: 204/255))
+                                              ? Color(red: 94/255, green: 127/255, blue: 160/255)
+                                              : Color(red: 227/255, green: 234/255, blue: 242/255))
 
                                     if name == fromSq || name == toSq {
                                         Rectangle()
-                                            .fill(Color(red: 1, green: 179/255, blue: 67/255).opacity(0.35))
+                                            .fill(Color(red: 1, green: 210/255, blue: 70/255).opacity(0.42))
                                             .overlay(Rectangle().stroke(Color(red: 1, green: 179/255, blue: 67/255), lineWidth: 2))
                                     }
 
@@ -48,7 +49,7 @@ struct ChessBoardView: View {
                                     }
 
                                     if piece != "." {
-                                        PieceBadgeView(piece: piece, size: sq)
+                                        PieceSpriteView(piece: piece, squareSize: sq)
                                     }
 
                                     if legalTargets.contains(name) {
@@ -60,14 +61,14 @@ struct ChessBoardView: View {
                                     if col == 0 {
                                         Text("\(8 - (i >> 3))")
                                             .font(.system(size: max(8, sq * 0.2), weight: .bold, design: .monospaced))
-                                            .foregroundColor(isDark ? Color(red: 239/255, green: 234/255, blue: 221/255) : Color(red: 75/255, green: 103/255, blue: 92/255))
+                                            .foregroundColor(isDark ? Color(red: 235/255, green: 241/255, blue: 247/255) : Color(red: 72/255, green: 102/255, blue: 132/255))
                                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                             .padding(2)
                                     }
                                     if row == 7 {
                                         Text("\(String(files[i % 8]))")
                                             .font(.system(size: max(8, sq * 0.2), weight: .bold, design: .monospaced))
-                                            .foregroundColor(isDark ? Color(red: 239/255, green: 234/255, blue: 221/255) : Color(red: 75/255, green: 103/255, blue: 92/255))
+                                            .foregroundColor(isDark ? Color(red: 235/255, green: 241/255, blue: 247/255) : Color(red: 72/255, green: 102/255, blue: 132/255))
                                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                                             .padding(2)
                                     }
@@ -92,9 +93,9 @@ struct ChessBoardView: View {
     }
 }
 
-private struct PieceBadgeView: View {
+private struct PieceSpriteView: View {
     let piece: Character
-    let size: CGFloat
+    let squareSize: CGFloat
 
     private static let glyphs: [Character: String] = [
         "k": "\u{265A}\u{FE0E}", "q": "\u{265B}\u{FE0E}", "r": "\u{265C}\u{FE0E}",
@@ -102,21 +103,31 @@ private struct PieceBadgeView: View {
     ]
 
     var body: some View {
-        let isWhite = piece.isUppercase
-        let glyph = Self.glyphs[Character(piece.lowercased())] ?? String(piece)
-        ZStack {
-            Circle()
-                .fill(isWhite ? Color.white : Color(red: 28/255, green: 34/255, blue: 38/255))
-                .overlay(
-                    Circle().stroke(
-                        isWhite ? Color(red: 26/255, green: 32/255, blue: 36/255) : Color(red: 232/255, green: 238/255, blue: 236/255),
-                        lineWidth: max(1.2, size * 0.04)
+        if let uiImg = BoardRenderer.pieceImage(for: piece) {
+            let refScale = squareSize / 66.0
+            let w = min(squareSize * 0.94, uiImg.size.width * refScale)
+            let h = min(squareSize * 0.96, uiImg.size.height * refScale)
+            Image(uiImage: uiImg)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: w, height: h)
+        } else {
+            let isWhite = piece.isUppercase
+            let glyph = Self.glyphs[Character(piece.lowercased())] ?? String(piece)
+            ZStack {
+                Circle()
+                    .fill(isWhite ? Color.white : Color(red: 28/255, green: 34/255, blue: 38/255))
+                    .overlay(
+                        Circle().stroke(
+                            isWhite ? Color(red: 26/255, green: 32/255, blue: 36/255) : Color(red: 232/255, green: 238/255, blue: 236/255),
+                            lineWidth: max(1.2, squareSize * 0.04)
+                        )
                     )
-                )
-                .frame(width: size * 0.78, height: size * 0.78)
-            Text(glyph)
-                .font(.system(size: size * 0.54, weight: .bold))
-                .foregroundColor(isWhite ? Color(red: 26/255, green: 32/255, blue: 36/255) : Color(red: 232/255, green: 238/255, blue: 236/255))
+                    .frame(width: squareSize * 0.78, height: squareSize * 0.78)
+                Text(glyph)
+                    .font(.system(size: squareSize * 0.54, weight: .bold))
+                    .foregroundColor(isWhite ? Color(red: 26/255, green: 32/255, blue: 36/255) : Color(red: 232/255, green: 238/255, blue: 236/255))
+            }
         }
     }
 }
@@ -153,8 +164,8 @@ private struct MoveArrowOverlay: View {
             path.addLine(to: CGPoint(x: sx - px * shaftHalfW, y: sy - py * shaftHalfW))
             path.closeSubpath()
 
-            ctx.fill(path, with: .color(Color(red: 1, green: 179/255, blue: 67/255).opacity(0.92)))
-            ctx.stroke(path, with: .color(Color(red: 16/255, green: 20/255, blue: 22/255).opacity(0.8)), lineWidth: max(2, sq * 0.05))
+            ctx.fill(path, with: .color(Color(red: 1, green: 179/255, blue: 67/255).opacity(0.94)))
+            ctx.stroke(path, with: .color(Color(red: 16/255, green: 20/255, blue: 22/255).opacity(0.85)), lineWidth: max(2, sq * 0.05))
         }
     }
 }
