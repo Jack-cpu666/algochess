@@ -22,21 +22,86 @@ public enum BoardDetector {
         return dr * dr + dg * dg + db * db
     }
 
-    /// Snaps a rough bounding box tightly onto the exact 8x8 RoChess square edges (matches detector.py _refine_grid_bounds).
-    /// Returns the original crop unchanged if the image does not match RoChess square colors.
+    /// Snaps a rough bounding box tightly onto the exact 8x8 square grid edges (matches detector.py _refine_grid_bounds).
+    /// Works on RoChess first, and also snaps any 2-color chessboard (Chess.com, Lichess, etc.) to exact pixel edges.
     public static func refineRoChessCrop(_ crop: NormalizedCrop, in cgImage: CGImage) -> NormalizedCrop {
+        if let snapped = refineCropWithColors(crop, in: cgImage, light: roLight, dark: roDark, tol: 46.0) {
+            return snapped
+        }
+        // Fallback for Chess.com / Lichess / custom themes: measure median light & dark colors inside the crop!
+        if let (c0, c1) = measureBoardSquareColors(crop, in: cgImage),
+           let snapped = refineCropWithColors(crop, in: cgImage, light: c0, dark: c1, tol: 36.0) {
+            return snapped
+        }
+        return crop
+    }
+
+    private static func measureBoardSquareColors(
+        _ crop: NormalizedCrop,
+        in cgImage: CGImage
+    ) -> ((Double, Double, Double), (Double, Double, Double))? {
         let origW = cgImage.width
         let origH = cgImage.height
-        guard origW >= 64, origH >= 64 else { return crop }
+        let rect = crop.pixelRect(width: origW, height: origH)
+        guard rect.width >= 48, rect.height >= 48,
+              let sub = cgImage.cropping(to: rect) else { return nil }
+        let sz = 128
+        var rgba = [UInt8](repeating: 0, count: sz * sz * 4)
+        guard let ctx = CGContext(
+            data: &rgba,
+            width: sz,
+            height: sz,
+            bitsPerComponent: 8,
+            bytesPerRow: sz * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(sub, in: CGRect(x: 0, y: 0, width: sz, height: sz))
+
+        var r0 = [Double](), g0 = [Double](), b0 = [Double]()
+        var r1 = [Double](), g1 = [Double](), b1 = [Double]()
+        let cell = Double(sz) / 8.0
+        for row in 0..<8 {
+            for col in 0..<8 {
+                let x = min(sz - 1, max(0, Int(((Double(col) + 0.18) * cell).rounded())))
+                let y = min(sz - 1, max(0, Int(((Double(row) + 0.18) * cell).rounded())))
+                let p = (y * sz + x) * 4
+                let r = Double(rgba[p]), g = Double(rgba[p + 1]), b = Double(rgba[p + 2])
+                if ((row + col) & 1) == 0 {
+                    r0.append(r); g0.append(g); b0.append(b)
+                } else {
+                    r1.append(r); g1.append(g); b1.append(b)
+                }
+            }
+        }
+        r0.sort(); g0.sort(); b0.sort()
+        r1.sort(); g1.sort(); b1.sort()
+        let m0 = (r0[r0.count / 2], g0[g0.count / 2], b0[b0.count / 2])
+        let m1 = (r1[r1.count / 2], g1[g1.count / 2], b1[b1.count / 2])
+        let dr = m0.0 - m1.0, dg = m0.1 - m1.1, db = m0.2 - m1.2
+        guard sqrt(dr * dr + dg * dg + db * db) >= 24.0 else { return nil }
+        return (m0, m1)
+    }
+
+    private static func refineCropWithColors(
+        _ crop: NormalizedCrop,
+        in cgImage: CGImage,
+        light: (Double, Double, Double),
+        dark: (Double, Double, Double),
+        tol: Double
+    ) -> NormalizedCrop? {
+        let origW = cgImage.width
+        let origH = cgImage.height
+        guard origW >= 64, origH >= 64 else { return nil }
 
         let candRect = crop.pixelRect(width: origW, height: origH)
         let candX = Int(candRect.origin.x.rounded())
         let candY = Int(candRect.origin.y.rounded())
         let candW = Int(candRect.size.width.rounded())
         let candH = Int(candRect.size.height.rounded())
-        guard candW >= 48, candH >= 48 else { return crop }
+        guard candW >= 48, candH >= 48 else { return nil }
 
-        // Expand slightly around the candidate box so rough finger crops snap tightly to the real grid edges.
         let pad = max(10, Int(0.06 * Double(max(candW, candH))))
         let rx0 = max(0, candX - pad)
         let ry0 = max(0, candY - pad)
@@ -46,11 +111,10 @@ public enum BoardDetector {
         let roiH = ry1 - ry0
         guard roiW >= 48, roiH >= 48,
               let roiCG = cgImage.cropping(to: CGRect(x: rx0, y: ry0, width: roiW, height: roiH)) else {
-            return crop
+            return nil
         }
 
-        // Keep temporary RGBA buffer small for ReplayKit's 50 MB memory cap.
-        let scale = min(1.0, 560.0 / Double(max(roiW, roiH)))
+        let scale = min(1.0, 520.0 / Double(max(roiW, roiH)))
         let W = max(48, Int((Double(roiW) * scale).rounded()))
         let H = max(48, Int((Double(roiH) * scale).rounded()))
 
@@ -63,11 +127,11 @@ public enum BoardDetector {
             bytesPerRow: W * 4,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return crop }
+        ) else { return nil }
         ctx.interpolationQuality = .medium
         ctx.draw(roiCG, in: CGRect(x: 0, y: 0, width: W, height: H))
 
-        let tolSq = 46.0 * 46.0
+        let tolSq = tol * tol
         var rowCounts = [Int](repeating: 0, count: H)
         var colCounts = [Int](repeating: 0, count: W)
         var lightCount = 0
@@ -79,8 +143,8 @@ public enum BoardDetector {
             for x in 0..<W {
                 let p = rowBase + x * 4
                 let r = rgba[p], g = rgba[p + 1], b = rgba[p + 2]
-                let isL = distSq(r, g, b, roLight) < tolSq
-                let isD = !isL && (distSq(r, g, b, roDark) < tolSq)
+                let isL = distSq(r, g, b, light) < tolSq
+                let isD = !isL && (distSq(r, g, b, dark) < tolSq)
                 if isL || isD {
                     rc += 1
                     colCounts[x] += 1
@@ -90,10 +154,9 @@ public enum BoardDetector {
             rowCounts[y] = rc
         }
 
-        // Must genuinely look like a RoChess board (both light and dark square colors present).
         let totalPx = Double(W * H)
         guard Double(lightCount) / totalPx >= 0.08, Double(darkCount) / totalPx >= 0.08 else {
-            return crop
+            return nil
         }
 
         let rowThresh = Int((Double(W) * 0.35).rounded())
@@ -114,14 +177,14 @@ public enum BoardDetector {
         let minSpan = max(36, Int(Double(min(W, H)) * 0.45))
         guard validRows >= minSpan, validCols >= minSpan,
               firstX >= 0, lastX > firstX, firstY >= 0, lastY > firstY else {
-            return crop
+            return nil
         }
 
         var rw = Double(lastX - firstX + 1) / scale
         var rh = Double(lastY - firstY + 1) / scale
         let aspect = rw / max(1.0, rh)
-        guard aspect >= 0.88 && aspect <= 1.14 else { return crop }
-        guard rw >= Double(candW) * 0.55 && rh >= Double(candH) * 0.55 else { return crop }
+        guard aspect >= 0.88 && aspect <= 1.14 else { return nil }
+        guard rw >= Double(candW) * 0.60 && rh >= Double(candH) * 0.60 else { return nil }
 
         let x0 = Double(rx0) + Double(firstX) / scale
         let y0 = Double(ry0) + Double(firstY) / scale
@@ -483,12 +546,13 @@ public enum BoardDetector {
         }
 
         guard let top = best.first, top.score > 12.0 else { return nil }
-        let crop = NormalizedCrop(
+        let rough = NormalizedCrop(
             x: top.x / Double(W),
             y: top.y / Double(H),
             w: top.s / Double(W),
             h: top.s / Double(H)
         )
-        return Detection(crop: crop, score: top.score)
+        let refined = refineRoChessCrop(rough, in: cgImage)
+        return Detection(crop: refined, score: top.score)
     }
 }

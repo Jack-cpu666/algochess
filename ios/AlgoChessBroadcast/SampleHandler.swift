@@ -17,6 +17,7 @@ class SampleHandler: RPBroadcastSampleHandler {
     private var stableCount = 0
     private var lastAnalyzedPlacement = ""
     private var lastAnalyzedTurn = "w"
+    private var hasScannedOnce = false
     private var knownRevision = -1
     private var currentMoves: [String: String] = [:]
     private var analyzing = false
@@ -30,6 +31,7 @@ class SampleHandler: RPBroadcastSampleHandler {
         pendingPlacement = ""
         stableCount = 0
         lastAnalyzedPlacement = ""
+        hasScannedOnce = false
         lastRefinedSourceCrop = nil
         activeCrop = nil
         knownRevision = -1
@@ -228,10 +230,11 @@ class SampleHandler: RPBroadcastSampleHandler {
             let turn: String
             if scan.turnCertain {
                 turn = scan.inferredTurn
-            } else if !lastAnalyzedPlacement.isEmpty {
+            } else if hasScannedOnce && !lastAnalyzedPlacement.isEmpty {
                 turn = (lastAnalyzedTurn == "w") ? "b" : "w"
             } else {
-                turn = SharedState.preferredTurn
+                let filter = SharedState.moveColorFilter
+                turn = (filter == "w" || filter == "b") ? filter : SharedState.preferredTurn
             }
             let parts = scan.fen.split(separator: " ").map(String.init)
             if parts.count >= 4 {
@@ -255,6 +258,7 @@ class SampleHandler: RPBroadcastSampleHandler {
         }
 
         lastAnalyzedPlacement = scan.placement
+        hasScannedOnce = true
         let fenParts = analysis.fen.split(separator: " ")
         lastAnalyzedTurn = fenParts.count > 1 ? String(fenParts[1]) : scan.inferredTurn
         currentMoves = analysis.moves

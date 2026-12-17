@@ -167,18 +167,26 @@ public enum BoardRenderer {
             }
 
             let sanText = (san.isEmpty ? "—" : san) as NSString
-            let sanFont = UIFont.systemFont(ofSize: 52, weight: .bold)
-            let sanAttrs: [NSAttributedString.Key: Any] = [.font: sanFont, .foregroundColor: mint]
+            let isWait = (san == "Wait")
+            let sanFont = UIFont.systemFont(ofSize: isWait ? 42 : 52, weight: .bold)
+            let sanAttrs: [NSAttributedString.Key: Any] = [.font: sanFont, .foregroundColor: isWait ? dim : mint]
             let sanSize = sanText.size(withAttributes: sanAttrs)
             sanText.draw(
-                at: CGPoint(x: panelX + max(0, (panelW - sanSize.width) / 2), y: 46),
+                at: CGPoint(x: panelX + max(0, (panelW - sanSize.width) / 2), y: isWait ? 52 : 46),
                 withAttributes: sanAttrs
             )
 
-            let pathStr = move.count >= 4 ? "\(move.prefix(2)) → \(move.dropFirst(2))" : "Watching…"
+            let pathStr: String
+            if move.count >= 4 {
+                pathStr = "\(move.prefix(2)) → \(move.dropFirst(2))"
+            } else if san == "Wait" {
+                pathStr = "Opponent turn"
+            } else {
+                pathStr = "Watching…"
+            }
             let pathText = pathStr as NSString
-            let pathFont = UIFont.monospacedSystemFont(ofSize: 24, weight: .semibold)
-            let pathAttrs: [NSAttributedString.Key: Any] = [.font: pathFont, .foregroundColor: amber]
+            let pathFont = UIFont.monospacedSystemFont(ofSize: move.count >= 4 ? 24 : 20, weight: .semibold)
+            let pathAttrs: [NSAttributedString.Key: Any] = [.font: pathFont, .foregroundColor: san == "Wait" ? dim : amber]
             let pathSize = pathText.size(withAttributes: pathAttrs)
             pathText.draw(
                 at: CGPoint(x: panelX + max(0, (panelW - pathSize.width) / 2), y: 122),

@@ -31,13 +31,13 @@ struct ContentView: View {
                             Text("EMBER V5 / NEXT MOVE")
                                 .font(.caption2.monospaced().bold())
                                 .foregroundColor(accent)
-                            Text(vm.san)
+                            Text(vm.visibleSan)
                                 .font(.system(size: 40, weight: .bold))
-                                .foregroundColor(accent)
+                                .foregroundColor(vm.shouldShowMoveForCurrentTurn ? accent : .secondary)
                             if !vm.movePathText.isEmpty {
                                 Text(vm.movePathText)
                                     .font(.headline.monospaced())
-                                    .foregroundColor(.white)
+                                    .foregroundColor(vm.shouldShowMoveForCurrentTurn ? .white : .secondary)
                             }
                         }
                         Spacer()
@@ -51,6 +51,21 @@ struct ContentView: View {
                             .buttonStyle(.borderedProminent)
                             .tint(Color(red: 44/255, green: 51/255, blue: 54/255))
                         }
+                    }
+
+                    // Move color filter: show moves for Both, White only, or Black only
+                    HStack {
+                        Text("SHOW MOVES")
+                            .font(.caption2.monospaced().bold())
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Picker("Show moves for", selection: $vm.moveColorFilter) {
+                            Text("Both").tag("both")
+                            Text("White").tag("w")
+                            Text("Black").tag("b")
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 210)
                     }
 
                     Text(vm.statusNote)
@@ -72,7 +87,7 @@ struct ContentView: View {
                     ChessBoardView(
                         fen: vm.fen,
                         flipped: vm.flipped,
-                        bestMove: vm.bestMove,
+                        bestMove: vm.visibleBestMove,
                         selectedSquare: vm.selectedSquare,
                         legalTargets: vm.legalTargetsForSelected,
                         onTapSquare: vm.tapSquare

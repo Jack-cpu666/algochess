@@ -21,6 +21,9 @@ final class AppViewModel: ObservableObject {
     @Published var crop: NormalizedCrop? = SharedState.crop
     @Published var showCropSheet: Bool = false
     @Published var compactPiP: Bool = true
+    @Published var moveColorFilter: String = SharedState.moveColorFilter {
+        didSet { SharedState.moveColorFilter = moveColorFilter }
+    }
 
     let pip = BoardPiPController()
 
@@ -55,11 +58,19 @@ final class AppViewModel: ObservableObject {
             let useLiveScan = !self.scannedPlacement.isEmpty
             let analyzedPlacement = self.fen.split(separator: " ").first.map(String.init) ?? ""
             let scanMatchesAnalyzed = !useLiveScan || (self.scannedPlacement == analyzedPlacement)
+            let allowedColor = self.shouldShowMoveForCurrentTurn
 
             let displayFen = useLiveScan ? self.scannedPlacement : self.fen
             let displayFlipped = useLiveScan ? self.scanFlipped : self.flipped
-            let displayMove = scanMatchesAnalyzed ? self.bestMove : ""
-            let displaySan = scanMatchesAnalyzed ? self.san : "…"
+            let displayMove = (scanMatchesAnalyzed && allowedColor) ? self.bestMove : ""
+            let displaySan: String
+            if !scanMatchesAnalyzed {
+                displaySan = "…"
+            } else if !allowedColor {
+                displaySan = "Wait"
+            } else {
+                displaySan = self.san
+            }
             let debugLabel = useLiveScan ? self.scanDebugText : (self.scanDebugText.isEmpty ? "Manual" : self.scanDebugText)
 
             if self.compactPiP {
@@ -95,7 +106,22 @@ final class AppViewModel: ObservableObject {
         return Set(options.filter { $0.uci.hasPrefix(selectedSquare) }.map { String($0.uci.dropFirst(2).prefix(2)) })
     }
 
+    var shouldShowMoveForCurrentTurn: Bool {
+        moveColorFilter == "both" || moveColorFilter == currentTurn
+    }
+
+    var visibleBestMove: String {
+        shouldShowMoveForCurrentTurn ? bestMove : ""
+    }
+
+    var visibleSan: String {
+        shouldShowMoveForCurrentTurn ? san : "Wait"
+    }
+
     var movePathText: String {
+        if !shouldShowMoveForCurrentTurn {
+            return currentTurn == "w" ? "Waiting for White…" : "Waiting for Black…"
+        }
         guard bestMove.count >= 4 else { return "" }
         return "\(bestMove.prefix(2)) → \(bestMove.dropFirst(2))"
     }

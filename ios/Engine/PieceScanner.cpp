@@ -5,6 +5,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace algochess {
@@ -76,6 +77,75 @@ void buildZeroMeanRGB(
     outDenom = std::sqrt(std::max(1.0, sq));
 }
 
+void buildCenteredTrans(
+    const std::vector<uint8_t>& transRGBA,
+    int tw,
+    int th,
+    std::vector<float>& outR,
+    std::vector<float>& outG,
+    std::vector<float>& outB,
+    std::vector<float>& outA
+) {
+    std::vector<float> fullR(kCell * kCell, 0.0f);
+    std::vector<float> fullG(kCell * kCell, 0.0f);
+    std::vector<float> fullB(kCell * kCell, 0.0f);
+    std::vector<float> fullA(kCell * kCell, 0.0f);
+    int ox = (kCell - tw) / 2;
+    int oy = (kCell - th) / 2;
+    for (int y = 0; y < th; y++) {
+        for (int x = 0; x < tw; x++) {
+            int si = (y * tw + x) * 4;
+            int di = (oy + y) * kCell + (ox + x);
+            fullR[di] = float(transRGBA[si]);
+            fullG[di] = float(transRGBA[si + 1]);
+            fullB[di] = float(transRGBA[si + 2]);
+            fullA[di] = float(transRGBA[si + 3]) / 255.0f;
+        }
+    }
+    outR.resize(kTWinN);
+    outG.resize(kTWinN);
+    outB.resize(kTWinN);
+    outA.resize(kTWinN);
+    int k = 0;
+    for (int y = kTWinY0; y < kTWinY0 + kTWinH; y++) {
+        for (int x = kTWinX0; x < kTWinX0 + kTWinW; x++, k++) {
+            int di = y * kCell + x;
+            outR[k] = fullR[di];
+            outG[k] = fullG[di];
+            outB[k] = fullB[di];
+            outA[k] = fullA[di];
+        }
+    }
+}
+
+void buildPatch(
+    const uint8_t* rgba352,
+    int r,
+    int c,
+    float bgR,
+    float bgG,
+    float bgB,
+    float* patchR,
+    float* patchG,
+    float* patchB
+) {
+    for (int i = 0; i < kPatch * kPatch; i++) {
+        patchR[i] = bgR;
+        patchG[i] = bgG;
+        patchB[i] = bgB;
+    }
+    int y0 = r * kCell, x0 = c * kCell;
+    for (int y = 0; y < kCell; y++) {
+        for (int x = 0; x < kCell; x++) {
+            const uint8_t* p = rgba352 + ((y0 + y) * kBoard + (x0 + x)) * 4;
+            int idx = (y + kPad) * kPatch + (x + kPad);
+            patchR[idx] = p[0];
+            patchG[idx] = p[1];
+            patchB[idx] = p[2];
+        }
+    }
+}
+
 } // namespace
 
 PieceScanner::PieceScanner() = default;
@@ -86,22 +156,30 @@ bool PieceScanner::loadTemplates(const std::string& path) {
     if (!in) return false;
     char magic[4] = {};
     in.read(magic, 4);
-    if (std::memcmp(magic, "RC44", 4) != 0) return false;
-    uint32_t hdr[4] = {};
-    in.read(reinterpret_cast<char*>(hdr), sizeof(hdr));
+    bool isV45 = (std::memcmp(magic, "RC45", 4) == 0);
+    bool isV44 = (std::memcmp(magic, "RC44", 4) == 0);
+    if (!isV45 && !isV44) return false;
+
+    uint32_t hdr[5] = {};
+    in.read(reinterpret_cast<char*>(hdr), isV45 ? 20 : 16);
     if (!in || hdr[0] != 12 || hdr[1] != kCell) return false;
 
     int cropW = int(hdr[2]);
     int cropH = int(hdr[3]);
     int cropN = cropW * cropH;
-    if (cropW < 8 || cropW > kCell || cropH < 8 || cropH > kCell) return false;
+    uint32_t extraBanks = isV45 ? hdr[4] : 0;
+    if (cropW < 8 || cropW > kCell || cropH < 8 || cropH > kCell || extraBanks > 8) return false;
 
-    templates_.clear();
-    templates_.reserve(12);
+    roOnSquare_.clear();
+    roOnSquare_.reserve(12);
+    banks_.clear();
+    banks_.resize(1 + extraBanks);
+    banks_[0].reserve(12);
 
     std::vector<uint8_t> lightRGB(size_t(cropN) * 3);
     std::vector<uint8_t> darkRGB(size_t(cropN) * 3);
 
+    // Bank 0: RoChess (on_squares + transparent)
     for (uint32_t i = 0; i < hdr[0]; i++) {
         char sym = '.';
         uint8_t dims[3] = {};
@@ -116,45 +194,39 @@ bool PieceScanner::loadTemplates(const std::string& path) {
         in.read(reinterpret_cast<char*>(transRGBA.data()), static_cast<std::streamsize>(transRGBA.size()));
         if (!in) return false;
 
-        Template t;
-        t.symbol = sym;
-        t.cropW = cropW;
-        t.cropH = cropH;
-        buildZeroMeanRGB(lightRGB, cropN, t.lightR, t.lightG, t.lightB, t.lightDenom);
-        buildZeroMeanRGB(darkRGB, cropN, t.darkR, t.darkG, t.darkB, t.darkDenom);
+        OnSquareTemplate os;
+        os.symbol = sym;
+        os.cropW = cropW;
+        os.cropH = cropH;
+        buildZeroMeanRGB(lightRGB, cropN, os.lightR, os.lightG, os.lightB, os.lightDenom);
+        buildZeroMeanRGB(darkRGB, cropN, os.darkR, os.darkG, os.darkB, os.darkDenom);
+        roOnSquare_.push_back(std::move(os));
 
-        // Place transparent template centered inside 44x44, then store the 38x42 matching window.
-        std::vector<float> fullR(kCell * kCell, 0.0f);
-        std::vector<float> fullG(kCell * kCell, 0.0f);
-        std::vector<float> fullB(kCell * kCell, 0.0f);
-        std::vector<float> fullA(kCell * kCell, 0.0f);
-        int ox = (kCell - tw) / 2;
-        int oy = (kCell - th) / 2;
-        for (int y = 0; y < th; y++) {
-            for (int x = 0; x < tw; x++) {
-                int si = (y * tw + x) * 4;
-                int di = (oy + y) * kCell + (ox + x);
-                fullR[di] = float(transRGBA[si]);
-                fullG[di] = float(transRGBA[si + 1]);
-                fullB[di] = float(transRGBA[si + 2]);
-                fullA[di] = float(transRGBA[si + 3]) / 255.0f;
-            }
+        TransTemplate tt;
+        tt.symbol = sym;
+        buildCenteredTrans(transRGBA, tw, th, tt.transR, tt.transG, tt.transB, tt.transA);
+        banks_[0].push_back(std::move(tt));
+    }
+
+    // Extra banks (e.g. Bank 1: Chess.com Neo transparent)
+    for (uint32_t b = 0; b < extraBanks; b++) {
+        banks_[1 + b].reserve(12);
+        for (uint32_t i = 0; i < hdr[0]; i++) {
+            char sym = '.';
+            uint8_t dims[3] = {};
+            in.read(&sym, 1);
+            in.read(reinterpret_cast<char*>(dims), 3);
+            int tw = dims[0], th = dims[1];
+            if (!in || tw < 4 || tw > kCell || th < 4 || th > kCell) return false;
+            std::vector<uint8_t> transRGBA(size_t(tw) * size_t(th) * 4);
+            in.read(reinterpret_cast<char*>(transRGBA.data()), static_cast<std::streamsize>(transRGBA.size()));
+            if (!in) return false;
+
+            TransTemplate tt;
+            tt.symbol = sym;
+            buildCenteredTrans(transRGBA, tw, th, tt.transR, tt.transG, tt.transB, tt.transA);
+            banks_[1 + b].push_back(std::move(tt));
         }
-        t.transR.resize(kTWinN);
-        t.transG.resize(kTWinN);
-        t.transB.resize(kTWinN);
-        t.transA.resize(kTWinN);
-        int k = 0;
-        for (int y = kTWinY0; y < kTWinY0 + kTWinH; y++) {
-            for (int x = kTWinX0; x < kTWinX0 + kTWinW; x++, k++) {
-                int di = y * kCell + x;
-                t.transR[k] = fullR[di];
-                t.transG[k] = fullG[di];
-                t.transB[k] = fullB[di];
-                t.transA[k] = fullA[di];
-            }
-        }
-        templates_.push_back(std::move(t));
     }
 
     loaded_ = true;
@@ -168,7 +240,7 @@ ScanResult PieceScanner::scanBoard352RGBA(
 ) const {
     ScanResult res;
     res.inferredTurn = (fallbackTurn == 'b') ? 'b' : 'w';
-    if (!loaded_ || !rgba352) return res;
+    if (!loaded_ || !rgba352 || banks_.empty()) return res;
 
     SquareMeta grid[8][8];
 
@@ -176,13 +248,14 @@ ScanResult PieceScanner::scanBoard352RGBA(
     std::vector<float> p0R, p0G, p0B, p1R, p1G, p1B;
     p0R.reserve(32); p0G.reserve(32); p0B.reserve(32);
     p1R.reserve(32); p1G.reserve(32); p1B.reserve(32);
+    std::vector<std::pair<int, int>> nonEmptyCells;
+    nonEmptyCells.reserve(32);
 
     for (int r = 0; r < 8; r++) {
         for (int c = 0; c < 8; c++) {
             int y0 = r * kCell, x0 = c * kCell;
             std::vector<float> er, eg, eb;
             er.reserve(80); eg.reserve(80); eb.reserve(80);
-            // Same corner regions as detector.py [4:11, 16:50] & [16:48, 4:9] scaled by 44/66.
             for (int y = 3; y <= 7; y += 2) {
                 for (int x = 11; x <= 33; x += 2) {
                     const uint8_t* p = rgba352 + ((y0 + y) * kBoard + (x0 + x)) * 4;
@@ -206,7 +279,7 @@ ScanResult PieceScanner::scanBoard352RGBA(
                 p1R.push_back(bgR); p1G.push_back(bgG); p1B.push_back(bgB);
             }
 
-            // Interior standard deviation check (detector.py [10:52, 12:54] scaled to 44x44 -> [7:35, 8:36]).
+            // Interior standard deviation check (avoids rank/file corner labels & border seams)
             double sR = 0, sG = 0, sB = 0, qR = 0, qG = 0, qB = 0;
             int n = 0;
             for (int y = 7; y < 35; y++) {
@@ -223,6 +296,7 @@ ScanResult PieceScanner::scanBoard352RGBA(
             double vB = std::max(0.0, qB / n - (sB / n) * (sB / n));
             double maxStd = std::sqrt(std::max({vR, vG, vB}));
             grid[r][c].isEmpty = (maxStd < 8.5);
+            if (!grid[r][c].isEmpty) nonEmptyCells.emplace_back(r, c);
         }
     }
 
@@ -232,11 +306,105 @@ ScanResult PieceScanner::scanBoard352RGBA(
         (rgbDist(m0R, m0G, m0B, kRoLightR, kRoLightG, kRoLightB) < 35.0f &&
          rgbDist(m1R, m1G, m1B, kRoDarkR, kRoDarkG, kRoDarkB) < 35.0f);
 
-    // Pass 2: 2-stage exact detector.py piece recognition!
     float patchR[kPatch * kPatch];
     float patchG[kPatch * kPatch];
     float patchB[kPatch * kPatch];
     float compR[kTWinN], compG[kTWinN], compB[kTWinN];
+
+    auto matchCompositedBank = [&](
+        const std::vector<TransTemplate>& bank,
+        float bgR, float bgG, float bgB,
+        char& outSym, float& outScore
+    ) {
+        outSym = '.';
+        outScore = -2.0f;
+        for (const auto& t : bank) {
+            double tSR = 0, tSG = 0, tSB = 0;
+            for (int k = 0; k < kTWinN; k++) {
+                float a = t.transA[k], inv = 1.0f - a;
+                float cr = a * t.transR[k] + inv * bgR;
+                float cg = a * t.transG[k] + inv * bgG;
+                float cb = a * t.transB[k] + inv * bgB;
+                compR[k] = cr; compG[k] = cg; compB[k] = cb;
+                tSR += cr; tSG += cg; tSB += cb;
+            }
+            float tmR = float(tSR / kTWinN), tmG = float(tSG / kTWinN), tmB = float(tSB / kTWinN);
+            double tSq = 0;
+            for (int k = 0; k < kTWinN; k++) {
+                compR[k] -= tmR; compG[k] -= tmG; compB[k] -= tmB;
+                tSq += double(compR[k]) * compR[k] + double(compG[k]) * compG[k] + double(compB[k]) * compB[k];
+            }
+            double tDenom = std::sqrt(std::max(1.0, tSq));
+
+            auto evalShift = [&](int dx, int dy) -> float {
+                int ox = kPad + kTWinX0 + dx;
+                int oy = kPad + kTWinY0 + dy;
+                if (ox < 0 || oy < 0 || ox + kTWinW > kPatch || oy + kTWinH > kPatch) return -2.0f;
+                double pSR = 0, pSG = 0, pSB = 0, pSq = 0, dot = 0;
+                int k = 0;
+                for (int y = 0; y < kTWinH; y++) {
+                    int rb = (oy + y) * kPatch + ox;
+                    for (int x = 0; x < kTWinW; x++, k++) {
+                        int pi = rb + x;
+                        float R = patchR[pi], G = patchG[pi], B = patchB[pi];
+                        pSR += R; pSG += G; pSB += B;
+                        pSq += double(R) * R + double(G) * G + double(B) * B;
+                        dot += double(R) * compR[k] + double(G) * compG[k] + double(B) * compB[k];
+                    }
+                }
+                double pmR = pSR / kTWinN, pmG = pSG / kTWinN, pmB = pSB / kTWinN;
+                double pVar = std::max(1.0, pSq - kTWinN * (pmR * pmR + pmG * pmG + pmB * pmB));
+                return float(dot / (std::sqrt(pVar) * tDenom));
+            };
+
+            int bestDx = 0, bestDy = 0;
+            float tplBest = -2.0f;
+            for (int dy = -4; dy <= 4; dy += 2) {
+                for (int dx = -4; dx <= 4; dx += 2) {
+                    float sc = evalShift(dx, dy);
+                    if (sc > tplBest) { tplBest = sc; bestDx = dx; bestDy = dy; }
+                }
+            }
+            for (int dy = bestDy - 1; dy <= bestDy + 1; dy++) {
+                for (int dx = bestDx - 1; dx <= bestDx + 1; dx++) {
+                    float sc = evalShift(dx, dy);
+                    if (sc > tplBest) tplBest = sc;
+                }
+            }
+            if (tplBest > outScore) {
+                outScore = tplBest;
+                outSym = t.symbol;
+            }
+        }
+    };
+
+    // Auto-select piece template bank (RoChess vs Chess.com Neo) once per board on non-RoChess themes!
+    size_t selectedBank = 0;
+    if (!isRoChessTheme && banks_.size() > 1 && !nonEmptyCells.empty()) {
+        std::vector<float> bankScoreSum(banks_.size(), 0.0f);
+        size_t total = nonEmptyCells.size();
+        size_t sampleCount = std::min<size_t>(6, total);
+        for (size_t s = 0; s < sampleCount; s++) {
+            size_t idx = (sampleCount == 1) ? 0 : (s * (total - 1)) / (sampleCount - 1);
+            int r = nonEmptyCells[idx].first;
+            int c = nonEmptyCells[idx].second;
+            const auto& sq = grid[r][c];
+            buildPatch(rgba352, r, c, sq.bgR, sq.bgG, sq.bgB, patchR, patchG, patchB);
+            for (size_t b = 0; b < banks_.size(); b++) {
+                char sym = '.';
+                float sc = 0.0f;
+                matchCompositedBank(banks_[b], sq.bgR, sq.bgG, sq.bgB, sym, sc);
+                bankScoreSum[b] += std::max(0.0f, sc);
+            }
+        }
+        float bestSum = -1.0f;
+        for (size_t b = 0; b < banks_.size(); b++) {
+            if (bankScoreSum[b] > bestSum) {
+                bestSum = bankScoreSum[b];
+                selectedBank = b;
+            }
+        }
+    }
 
     int topWhite = 0, botWhite = 0, topBlack = 0, botBlack = 0;
     bool hlWhite = false, hlBlack = false;
@@ -246,6 +414,7 @@ ScanResult PieceScanner::scanBoard352RGBA(
 
     constexpr float kConfidenceThreshold = 0.64f;
 
+    // Pass 2: exact piece recognition across all 64 squares.
     for (int r = 0; r < 8; r++) {
         for (int c = 0; c < 8; c++) {
             SquareMeta& sq = grid[r][c];
@@ -264,27 +433,12 @@ ScanResult PieceScanner::scanBoard352RGBA(
 
             if (sq.isEmpty) continue;
 
-            // Pad 44x44 square by kPad=4 with its median edge RGB -> 52x52 patch.
-            for (int i = 0; i < kPatch * kPatch; i++) {
-                patchR[i] = sq.bgR;
-                patchG[i] = sq.bgG;
-                patchB[i] = sq.bgB;
-            }
-            int y0 = r * kCell, x0 = c * kCell;
-            for (int y = 0; y < kCell; y++) {
-                for (int x = 0; x < kCell; x++) {
-                    const uint8_t* p = rgba352 + ((y0 + y) * kBoard + (x0 + x)) * 4;
-                    int idx = (y + kPad) * kPatch + (x + kPad);
-                    patchR[idx] = p[0];
-                    patchG[idx] = p[1];
-                    patchB[idx] = p[2];
-                }
-            }
+            buildPatch(rgba352, r, c, sq.bgR, sq.bgG, sq.bgB, patchR, patchG, patchB);
 
             auto matchUnmasked = [&](char& outSym, float& outScore) {
                 outSym = '.';
                 outScore = -2.0f;
-                for (const auto& t : templates_) {
+                for (const auto& t : roOnSquare_) {
                     const auto& tR = sq.isLight ? t.lightR : t.darkR;
                     const auto& tG = sq.isLight ? t.lightG : t.darkG;
                     const auto& tB = sq.isLight ? t.lightB : t.darkB;
@@ -334,84 +488,21 @@ ScanResult PieceScanner::scanBoard352RGBA(
                 }
             };
 
-            auto matchComposited = [&](char& outSym, float& outScore) {
-                outSym = '.';
-                outScore = -2.0f;
-                for (const auto& t : templates_) {
-                    double tSR = 0, tSG = 0, tSB = 0;
-                    for (int k = 0; k < kTWinN; k++) {
-                        float a = t.transA[k], inv = 1.0f - a;
-                        float cr = a * t.transR[k] + inv * sq.bgR;
-                        float cg = a * t.transG[k] + inv * sq.bgG;
-                        float cb = a * t.transB[k] + inv * sq.bgB;
-                        compR[k] = cr; compG[k] = cg; compB[k] = cb;
-                        tSR += cr; tSG += cg; tSB += cb;
-                    }
-                    float tmR = float(tSR / kTWinN), tmG = float(tSG / kTWinN), tmB = float(tSB / kTWinN);
-                    double tSq = 0;
-                    for (int k = 0; k < kTWinN; k++) {
-                        compR[k] -= tmR; compG[k] -= tmG; compB[k] -= tmB;
-                        tSq += double(compR[k]) * compR[k] + double(compG[k]) * compG[k] + double(compB[k]) * compB[k];
-                    }
-                    double tDenom = std::sqrt(std::max(1.0, tSq));
-
-                    auto evalShift = [&](int dx, int dy) -> float {
-                        int ox = kPad + kTWinX0 + dx;
-                        int oy = kPad + kTWinY0 + dy;
-                        if (ox < 0 || oy < 0 || ox + kTWinW > kPatch || oy + kTWinH > kPatch) return -2.0f;
-                        double pSR = 0, pSG = 0, pSB = 0, pSq = 0, dot = 0;
-                        int k = 0;
-                        for (int y = 0; y < kTWinH; y++) {
-                            int rb = (oy + y) * kPatch + ox;
-                            for (int x = 0; x < kTWinW; x++, k++) {
-                                int pi = rb + x;
-                                float R = patchR[pi], G = patchG[pi], B = patchB[pi];
-                                pSR += R; pSG += G; pSB += B;
-                                pSq += double(R) * R + double(G) * G + double(B) * B;
-                                dot += double(R) * compR[k] + double(G) * compG[k] + double(B) * compB[k];
-                            }
-                        }
-                        double pmR = pSR / kTWinN, pmG = pSG / kTWinN, pmB = pSB / kTWinN;
-                        double pVar = std::max(1.0, pSq - kTWinN * (pmR * pmR + pmG * pmG + pmB * pmB));
-                        return float(dot / (std::sqrt(pVar) * tDenom));
-                    };
-
-                    int bestDx = 0, bestDy = 0;
-                    float tplBest = -2.0f;
-                    for (int dy = -4; dy <= 4; dy += 2) {
-                        for (int dx = -4; dx <= 4; dx += 2) {
-                            float sc = evalShift(dx, dy);
-                            if (sc > tplBest) { tplBest = sc; bestDx = dx; bestDy = dy; }
-                        }
-                    }
-                    for (int dy = bestDy - 1; dy <= bestDy + 1; dy++) {
-                        for (int dx = bestDx - 1; dx <= bestDx + 1; dx++) {
-                            float sc = evalShift(dx, dy);
-                            if (sc > tplBest) tplBest = sc;
-                        }
-                    }
-                    if (tplBest > outScore) {
-                        outScore = tplBest;
-                        outSym = t.symbol;
-                    }
-                }
-            };
-
             char bestSym = '.';
             float bestScore = -2.0f;
-            if (!isRoChessTheme || sq.isHighlighted) {
-                matchComposited(bestSym, bestScore);
-            } else {
+            if (isRoChessTheme && !sq.isHighlighted) {
                 matchUnmasked(bestSym, bestScore);
                 if (bestScore < 0.72f) {
                     char mSym = '.';
                     float mScore = -2.0f;
-                    matchComposited(mSym, mScore);
+                    matchCompositedBank(banks_[0], sq.bgR, sq.bgG, sq.bgB, mSym, mScore);
                     if (mScore > bestScore) {
                         bestSym = mSym;
                         bestScore = mScore;
                     }
                 }
+            } else {
+                matchCompositedBank(banks_[selectedBank], sq.bgR, sq.bgG, sq.bgB, bestSym, bestScore);
             }
 
             sq.rawBest = bestSym;
@@ -434,7 +525,6 @@ ScanResult PieceScanner::scanBoard352RGBA(
                     else if (sq.isHighlighted && !isRedCheck) hlBlack = true;
                 }
             } else if (sq.isHighlighted && bestSym != '.') {
-                // Still use highlighted piece color for turn inference (matches engine_helper.py!)
                 if (isRedCheck && bestSym == 'K') checkWhite = true;
                 else if (isRedCheck && bestSym == 'k') checkBlack = true;
                 else if (!isRedCheck) {
@@ -445,9 +535,7 @@ ScanResult PieceScanner::scanBoard352RGBA(
         }
     }
 
-    // Stage 1 King recovery (matches engine_helper.py _recover_valid_board):
-    // If a King's square was occluded by a check glow / highlight and scored slightly below threshold,
-    // recover the strongest non-empty square whose rawBest is that missing King.
+    // Stage 1 King recovery (matches engine_helper.py _recover_valid_board)
     auto recoverMissingKing = [&](char kingSym) {
         int count = 0;
         for (int r = 0; r < 8; r++)

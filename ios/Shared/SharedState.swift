@@ -102,6 +102,12 @@ public enum SharedState {
         set { defaults.set(newValue, forKey: "preferredTurn") }
     }
 
+    /// Which side's suggested moves to display: "both", "w" (White only), or "b" (Black only).
+    public static var moveColorFilter: String {
+        get { defaults.string(forKey: "moveColorFilter") ?? "both" }
+        set { defaults.set(newValue, forKey: "moveColorFilter") }
+    }
+
     public static var trackingActive: Bool {
         get { defaults.bool(forKey: "trackingActive") }
         set { defaults.set(newValue, forKey: "trackingActive") }
