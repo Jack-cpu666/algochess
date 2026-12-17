@@ -24,6 +24,8 @@ final class AppViewModel: ObservableObject {
     @Published var moveColorFilter: String = SharedState.moveColorFilter {
         didSet { SharedState.moveColorFilter = moveColorFilter }
     }
+    /// 0 = Smartest (Pure Ember V5) .. 100 = Pure Round 119 (raw model style & mistakes)
+    @Published var modelFreedom: Double = Double(SharedState.modelFreedom)
 
     let pip = BoardPiPController()
 
@@ -33,6 +35,9 @@ final class AppViewModel: ObservableObject {
     private var lastScanSeq = -1
     private var lastStateRev = -1
     private var syncTimer: Timer?
+    private var freedomDebounceItem: DispatchWorkItem?
+    private var suppressSliderOnChange = false
+    private var analysisGen = 0
     private let engineQueue = DispatchQueue(label: "com.algochess.engine", qos: .userInitiated)
 
     init() {
@@ -135,16 +140,74 @@ final class AppViewModel: ObservableObject {
         currentTurn == "b" ? "Black to move" : "White to move"
     }
 
+    var modelFreedomInt: Int {
+        max(0, min(100, Int(modelFreedom.rounded())))
+    }
+
+    var modelMarginCp: Int {
+        let f = modelFreedomInt
+        if f == 0 { return 0 }
+        if f >= 100 { return 100000 }
+        return Int((0.115 * Double(f * f) + 0.5 * Double(f)).rounded())
+    }
+
+    var modelFreedomBadge: String {
+        let f = modelFreedomInt
+        if f == 0 { return "0 · Smart (Ember V5)" }
+        if f >= 100 { return "100 · Pure Round 119" }
+        return "\(f) · ±\(modelMarginCp) cp"
+    }
+
+    func setModelFreedom(_ value: Int, immediate: Bool = true) {
+        let clamped = max(0, min(100, value))
+        if modelFreedomInt != clamped {
+            suppressSliderOnChange = true
+            modelFreedom = Double(clamped)
+        }
+        SharedState.modelFreedom = clamped
+        scheduleFreedomReanalyze(immediate: immediate)
+    }
+
+    func onModelFreedomSliderChanged() {
+        if suppressSliderOnChange {
+            suppressSliderOnChange = false
+            return
+        }
+        let clamped = modelFreedomInt
+        SharedState.modelFreedom = clamped
+        scheduleFreedomReanalyze(immediate: false)
+    }
+
+    private func scheduleFreedomReanalyze(immediate: Bool) {
+        freedomDebounceItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.analyze(self.fen)
+        }
+        freedomDebounceItem = item
+        if immediate {
+            DispatchQueue.main.async(execute: item)
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: item)
+        }
+    }
+
     func analyze(_ targetFEN: String) {
         selectedSquare = ""
         pendingPromotions = []
         san = "…"
         bestMove = ""
-        statusNote = "Ember V5 + Round 119 thinking…"
+        analysisGen += 1
+        let gen = analysisGen
+        let freedom = modelFreedomInt
+        let cp = modelMarginCp
+        statusNote = freedom == 0
+            ? "Ember V5 thinking…"
+            : (freedom >= 100 ? "Round 119 thinking…" : "Round 119 (±\(cp) cp) thinking…")
         engineQueue.async { [weak self] in
-            let res = EmberBridge.shared().analyzeFEN(targetFEN, movetimeMs: 420)
+            let res = EmberBridge.shared().analyzeFEN(targetFEN, movetimeMs: 420, modelFreedom: freedom)
             DispatchQueue.main.async {
-                guard let self = self else { return }
+                guard let self = self, self.analysisGen == gen else { return }
                 if !res.error.isEmpty {
                     self.statusNote = res.error
                     self.san = "—"
@@ -157,9 +220,15 @@ final class AppViewModel: ObservableObject {
                 self.options = res.endReason.isEmpty
                     ? MoveTracker.buildOptions(fen: res.fen, moves: res.moves, flipped: self.flipped)
                     : []
-                self.statusNote = res.endReason.isEmpty
-                    ? (EmberBridge.shared().hasRound119() ? "Round 119 style enabled (100% on-device)." : "Plain Ember V5.")
-                    : res.endReason
+                if !res.endReason.isEmpty {
+                    self.statusNote = res.endReason
+                } else if !EmberBridge.shared().hasRound119() || freedom == 0 {
+                    self.statusNote = "Pure Ember V5 search (0 = smartest)."
+                } else if freedom >= 100 {
+                    self.statusNote = "Pure Round 119 neural model (100 = full style & mistakes)."
+                } else {
+                    self.statusNote = "Round 119 picks moves within ±\(cp) cp of Ember V5."
+                }
                 self.pushSharedState()
             }
         }
@@ -360,13 +429,14 @@ final class AppViewModel: ObservableObject {
             fen = SharedState.fen
             bestMove = SharedState.bestMove
             san = SharedState.san
+            mode = SharedState.mode
             flipped = SharedState.flipped
             statusNote = SharedState.statusNote
             trackingActive = SharedState.trackingActive
             let curFen = fen
             let curFlipped = flipped
             engineQueue.async { [weak self] in
-                let analysis = EmberBridge.shared().analyzeFEN(curFen, movetimeMs: 60)
+                let analysis = EmberBridge.shared().analyzeFEN(curFen, movetimeMs: 60, modelFreedom: 100)
                 if analysis.error.isEmpty {
                     let opts = MoveTracker.buildOptions(fen: analysis.fen, moves: analysis.moves, flipped: curFlipped)
                     DispatchQueue.main.async { self?.options = opts }

@@ -203,7 +203,7 @@ class SampleHandler: RPBroadcastSampleHandler {
         if parts.count > 1 {
             lastAnalyzedTurn = String(parts[1])
         }
-        let analysis = EmberBridge.shared().analyzeFEN(fen, movetimeMs: 80)
+        let analysis = EmberBridge.shared().analyzeFEN(fen, movetimeMs: 60, modelFreedom: 100)
         if analysis.error.isEmpty {
             currentMoves = analysis.moves
         }
@@ -249,7 +249,11 @@ class SampleHandler: RPBroadcastSampleHandler {
             SharedState.flipped = !scan.whiteOnBottom
         }
 
-        let analysis = EmberBridge.shared().analyzeFEN(finalFEN, movetimeMs: 380)
+        let analysis = EmberBridge.shared().analyzeFEN(
+            finalFEN,
+            movetimeMs: 380,
+            modelFreedom: SharedState.modelFreedom
+        )
         if !analysis.error.isEmpty {
             SharedState.statusNote = "Scanned board invalid (\(analysis.error))"
             SharedState.stateRevision += 1

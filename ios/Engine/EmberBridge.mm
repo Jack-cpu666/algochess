@@ -46,8 +46,14 @@
     return _scanner.isLoaded() ? YES : NO;
 }
 
-- (EmberAnalysis *)analyzeFEN:(NSString *)fen movetimeMs:(NSInteger)movetimeMs {
-    algochess::AnalysisResult r = _engine.analyze(std::string([fen UTF8String]), (int)movetimeMs);
+- (NSInteger)marginCpForFreedom:(NSInteger)modelFreedom {
+    return (NSInteger)algochess::EmberEngine::marginCpForFreedom((int)modelFreedom);
+}
+
+- (EmberAnalysis *)analyzeFEN:(NSString *)fen
+                   movetimeMs:(NSInteger)movetimeMs
+                 modelFreedom:(NSInteger)modelFreedom {
+    algochess::AnalysisResult r = _engine.analyze(std::string([fen UTF8String]), (int)movetimeMs, (int)modelFreedom);
     EmberAnalysis *out = [[EmberAnalysis alloc] init];
     out.fen = [NSString stringWithUTF8String:r.fen.c_str()];
     out.best = [NSString stringWithUTF8String:r.best.c_str()];

@@ -108,6 +108,15 @@ public enum SharedState {
         set { defaults.set(newValue, forKey: "moveColorFilter") }
     }
 
+    /// 0 = Smartest (Pure Ember V5, 0 cp margin) .. 100 = Pure Round 119 model (full style & mistakes).
+    public static var modelFreedom: Int {
+        get {
+            if defaults.object(forKey: "modelFreedom") == nil { return 50 }
+            return max(0, min(100, defaults.integer(forKey: "modelFreedom")))
+        }
+        set { defaults.set(max(0, min(100, newValue)), forKey: "modelFreedom") }
+    }
+
     public static var trackingActive: Bool {
         get { defaults.bool(forKey: "trackingActive") }
         set { defaults.set(newValue, forKey: "trackingActive") }

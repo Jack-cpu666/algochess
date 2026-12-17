@@ -30,7 +30,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)loadPieceTemplatesAtPath:(NSString *)path;
 - (BOOL)hasRound119;
 - (BOOL)hasPieceScanner;
-- (EmberAnalysis *)analyzeFEN:(NSString *)fen movetimeMs:(NSInteger)movetimeMs;
+- (EmberAnalysis *)analyzeFEN:(NSString *)fen
+                   movetimeMs:(NSInteger)movetimeMs
+                 modelFreedom:(NSInteger)modelFreedom;
+- (NSInteger)marginCpForFreedom:(NSInteger)modelFreedom;
 - (BoardPieceScan *)scanBoard352RGBA:(NSData *)rgbaData
                  orientationOverride:(NSInteger)orientationOverride
                         fallbackTurn:(NSString *)fallbackTurn;

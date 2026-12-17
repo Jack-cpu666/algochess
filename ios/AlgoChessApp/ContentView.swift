@@ -68,6 +68,70 @@ struct ContentView: View {
                         .frame(width: 210)
                     }
 
+                    // Model freedom slider: 0 = Smartest (Pure Ember V5) .. 100 = Pure Round 119 Model
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("AI STYLE (0–100)")
+                                .font(.caption2.monospaced().bold())
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Text(vm.modelFreedomBadge)
+                                .font(.caption.monospaced().bold())
+                                .foregroundColor(Color(red: 1, green: 206/255, blue: 150/255))
+                        }
+
+                        HStack(spacing: 8) {
+                            Button("−") {
+                                vm.setModelFreedom(vm.modelFreedomInt - 1, immediate: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Slider(value: $vm.modelFreedom, in: 0...100, step: 1)
+                                .tint(accent)
+                                .onChange(of: vm.modelFreedom) { _ in
+                                    vm.onModelFreedomSliderChanged()
+                                }
+
+                            Button("+") {
+                                vm.setModelFreedom(vm.modelFreedomInt + 1, immediate: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        HStack {
+                            Text("0 = Smart (V5)")
+                            Spacer()
+                            Text("100 = Pure Model")
+                        }
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                        HStack(spacing: 6) {
+                            ForEach([0, 25, 50, 75, 100], id: \.self) { preset in
+                                Button("\(preset)") {
+                                    vm.setModelFreedom(preset, immediate: true)
+                                }
+                                .font(.caption2.monospaced().bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 5)
+                                .background(
+                                    vm.modelFreedomInt == preset
+                                        ? accent
+                                        : Color(red: 44/255, green: 51/255, blue: 54/255)
+                                )
+                                .foregroundColor(
+                                    vm.modelFreedomInt == preset
+                                        ? Color(red: 16/255, green: 39/255, blue: 25/255)
+                                        : .white
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                    }
+                    .padding(.top, 2)
+
                     Text(vm.statusNote)
                         .font(.footnote)
                         .foregroundColor(.secondary)

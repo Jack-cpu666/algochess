@@ -543,7 +543,18 @@ bool EmberEngine::loadRound119Weights(const std::string& path) {
     return true;
 }
 
-std::vector<float> EmberEngine::predictPolicyLogits(const float* planes64x20) const {
+int EmberEngine::marginCpForFreedom(int modelFreedom) {
+    int f = std::max(0, std::min(100, modelFreedom));
+    if (f == 0) return 0;
+    if (f >= 100) return 100000;
+    return int(std::lround(0.115 * double(f) * double(f) + 0.5 * double(f)));
+}
+
+void EmberEngine::predictPolicyAndValue(
+    const float* planes64x20,
+    std::vector<float>* outLogits,
+    float* outValue
+) const {
     // z[64][64] = planes64x20[64][20] @ w_in[20][64] + w_pos[64][64]
     float z[64][64];
     for (int s = 0; s < 64; s++) {
@@ -591,23 +602,45 @@ std::vector<float> EmberEngine::predictPolicyLogits(const float* planes64x20) co
         std::memcpy(z, nextZ, sizeof(z));
     }
 
-    // logits[64 * 89] = z[64][64] @ w_p[64][89]
-    std::vector<float> logits(64 * 89, 0.0f);
-    for (int s = 0; s < 64; s++) {
-        float* out = logits.data() + s * 89;
-        for (int a = 0; a < 89; a++) {
-            float acc = 0.0f;
-            for (int k = 0; k < 64; k++) acc += z[s][k] * w_p_[k * 89 + a];
-            out[a] = acc;
+    if (outLogits) {
+        outLogits->assign(64 * 89, 0.0f);
+        for (int s = 0; s < 64; s++) {
+            float* out = outLogits->data() + s * 89;
+            for (int a = 0; a < 89; a++) {
+                float acc = 0.0f;
+                for (int k = 0; k < 64; k++) acc += z[s][k] * w_p_[k * 89 + a];
+                out[a] = acc;
+            }
         }
     }
-    return logits;
+
+    if (outValue) {
+        // v[64][4] = tanh(z[64][64] @ w_v[64][4]); value = tanh(flatten(v) @ w_out)
+        float vdot = 0.0f;
+        for (int s = 0; s < 64; s++) {
+            for (int j = 0; j < 4; j++) {
+                float acc = 0.0f;
+                for (int k = 0; k < 64; k++) acc += z[s][k] * w_v_[k * 4 + j];
+                vdot += std::tanh(acc) * w_out_[s * 4 + j];
+            }
+        }
+        *outValue = std::tanh(vdot);
+    }
 }
 
-AnalysisResult EmberEngine::analyze(const std::string& fen, int movetimeMs) {
+AnalysisResult EmberEngine::analyze(const std::string& fen, int movetimeMs, int modelFreedom) {
     std::lock_guard<std::mutex> guard(gSearchMutex);
+    int freedom = std::max(0, std::min(100, modelFreedom));
+    int marginCp = marginCpForFreedom(freedom);
+
     AnalysisResult res;
-    res.mode = modelLoaded_ ? "V5 + Round 119 (On-Device)" : "V5 only (On-Device)";
+    if (!modelLoaded_ || freedom == 0) {
+        res.mode = "Ember V5 (0 · Smart)";
+    } else if (freedom >= 100) {
+        res.mode = "Pure Round 119 (100)";
+    } else {
+        res.mode = "R119 " + std::to_string(freedom) + " (±" + std::to_string(marginCp) + "cp)";
+    }
 
     Board b(fen);
     if (!b.valid) {
@@ -634,42 +667,132 @@ AnalysisResult EmberEngine::analyze(const std::string& fen, int movetimeMs) {
         return res;
     }
 
-    SearchContext ctx;
-    if (modelLoaded_) {
+    // 1. Rank all legal moves using Round 119's real neural network (policy head + child value head,
+    //    matching ZeroChess-Upload.ipynb's exact 0.018*prob - 0.012*child_value ratio!).
+    struct RankedMove {
+        Move move;
+        float score;
+    };
+    std::vector<RankedMove> modelRanked;
+    if (modelLoaded_ && freedom > 0) {
         float planes[64 * 20];
         encodeBoard(b, planes);
-        auto logits = predictPolicyLogits(planes);
-        std::vector<std::pair<float, std::string>> ranked;
-        ranked.reserve(legal.size());
-        for (const auto& m : legal) {
-            int idx = actionIndex(m, b.s);
-            ranked.emplace_back(logits[idx], m.name());
+        std::vector<float> logits;
+        predictPolicyAndValue(planes, &logits, nullptr);
+
+        // Softmax policy probabilities over legal moves
+        float maxLogit = -1e30f;
+        std::vector<float> rawLogits(legal.size(), 0.0f);
+        for (size_t i = 0; i < legal.size(); i++) {
+            float lg = logits[actionIndex(legal[i], b.s)];
+            rawLogits[i] = lg;
+            if (lg > maxLogit) maxLogit = lg;
         }
-        std::sort(ranked.begin(), ranked.end(),
-                  [](const auto& a, const auto& b) { return a.first > b.first; });
-        for (size_t i = 0; i < std::min<size_t>(7, ranked.size()); i++) {
-            ctx.rootPreference[ranked[i].second] = std::max(1, 14 - 2 * int(i));
+        double sumExp = 0.0;
+        std::vector<float> probs(legal.size(), 0.0f);
+        for (size_t i = 0; i < legal.size(); i++) {
+            double e = std::exp(double(rawLogits[i] - maxLogit));
+            probs[i] = float(e);
+            sumExp += e;
         }
-        if (!ranked.empty()) {
-            ctx.rootPreference[ranked[0].second] = 24;
+        if (sumExp > 0.0) {
+            for (float& p : probs) p = float(p / sumExp);
+        }
+
+        modelRanked.reserve(legal.size());
+        for (size_t i = 0; i < legal.size(); i++) {
+            Board child = b.play(legal[i]);
+            float childVal = 0.0f;
+            if (child.check(child.s) && child.moves().empty()) {
+                // Immediate checkmate in 1 (always recognized by ZeroChess!)
+                modelRanked.push_back({legal[i], 1000.0f + probs[i]});
+                continue;
+            }
+            encodeBoard(child, planes);
+            predictPolicyAndValue(planes, nullptr, &childVal);
+            // ZeroChess-Upload.ipynb line 143: 0.018 * prob - 0.012 * childVal (3:2 policy-to-value blend)
+            float neuralScore = 0.018f * probs[i] - 0.012f * childVal;
+            modelRanked.push_back({legal[i], neuralScore});
+        }
+        std::sort(modelRanked.begin(), modelRanked.end(),
+                  [](const RankedMove& a, const RankedMove& b) { return a.score > b.score; });
+
+        // Freedom == 100: Pure Round 119! Zero Ember search or veto — plays Round 119's raw choice directly.
+        if (freedom >= 100 && !modelRanked.empty()) {
+            Move chosen = modelRanked[0].move;
+            res.best = chosen.name();
+            res.san = b.toSan(chosen, legal);
+            return res;
         }
     }
 
+    // 2. Run pure Ember V5 iterative deepening to get Ember's honest best move & score.
+    SearchContext ctx;
     ctx.best = legal.front();
-    Move done = ctx.best;
-    ctx.endTime = Clock::now() + std::chrono::milliseconds(std::max(50, movetimeMs));
+    Move emberBest = ctx.best;
+    int emberBestScore = 0;
+    int completedDepth = 1;
+    int totalMs = std::max(50, movetimeMs);
+    int searchMs = (modelLoaded_ && freedom > 0) ? std::max(40, (totalMs * 7) / 10) : totalMs;
+    ctx.endTime = Clock::now() + std::chrono::milliseconds(searchMs);
     try {
         for (int d = 1; d <= 50; d++) {
             int z = ctx.search(b, d, -32000, 32000, 0);
-            done = ctx.best;
+            emberBest = ctx.best;
+            emberBestScore = z;
+            completedDepth = d;
             if (z > 29000) break;
         }
     } catch (int) {
-        // Time limit reached; use best move from last completed depth.
+        // Time limit reached; keep last completed depth.
     }
 
-    res.best = done.name();
-    res.san = b.toSan(done, legal);
+    Move chosen = emberBest;
+
+    // 3. Freedom 1..99: Walk down Round 119's ranked moves (#1, #2, #3...) and pick the FIRST
+    //    model-preferred move that Ember rates within marginCp of emberBestScore!
+    if (modelLoaded_ && freedom > 0 && !modelRanked.empty()) {
+        int threshold = emberBestScore - marginCp;
+        // Never allow walking into forced checkmate if Ember has a non-mate move (unless at 100 pure model).
+        if (emberBestScore > -25000) {
+            threshold = std::max(threshold, -25000);
+        }
+        // If Ember already sees a forced checkmate for us, only override if freedom >= 75 allows missing mate.
+        if (emberBestScore > 25000 && freedom < 75) {
+            threshold = 25000;
+        }
+
+        int verifyDepth = std::max(1, completedDepth - 1);
+        int verifyBudgetMs = std::max(35, totalMs - searchMs);
+        ctx.historyKeys.clear();
+        ctx.historyKeys.push_back(b.key());
+        ctx.endTime = Clock::now() + std::chrono::milliseconds(verifyBudgetMs);
+
+        for (const auto& cand : modelRanked) {
+            if (cand.move.a == emberBest.a && cand.move.b == emberBest.b && cand.move.p == emberBest.p) {
+                chosen = emberBest;
+                break;
+            }
+            try {
+                Board child = b.play(cand.move);
+                // Fail-hard null-window check for "is our score >= threshold?"
+                // (equivalently "is opponent score <= -threshold?"):
+                //   passes iff raw <= -threshold  <=>  -raw >= threshold!
+                int candScore = -ctx.search(child, verifyDepth, -threshold, -threshold + 1, 1);
+                if (candScore >= threshold) {
+                    chosen = cand.move;
+                    break;
+                }
+            } catch (int) {
+                // Out of verification time; fall back cleanly to Ember's best move.
+                ctx.historyKeys.clear();
+                break;
+            }
+        }
+    }
+
+    res.best = chosen.name();
+    res.san = b.toSan(chosen, legal);
     return res;
 }
 
