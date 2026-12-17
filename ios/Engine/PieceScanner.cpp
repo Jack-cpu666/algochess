@@ -407,6 +407,8 @@ ScanResult PieceScanner::scanBoard352RGBA(
     }
 
     int topWhite = 0, botWhite = 0, topBlack = 0, botBlack = 0;
+    int whiteRowSum = 0, blackRowSum = 0;
+    int wkRow = -1, bkRow = -1;
     bool hlWhite = false, hlBlack = false;
     bool checkWhite = false, checkBlack = false;
     float confSum = 0.0f;
@@ -515,11 +517,15 @@ ScanResult PieceScanner::scanBoard352RGBA(
                 bool isWhite = (bestSym >= 'A' && bestSym <= 'Z');
                 if (isWhite) {
                     res.whiteCount++;
+                    whiteRowSum += r;
+                    if (bestSym == 'K') wkRow = r;
                     if (r >= 4) botWhite++; else topWhite++;
                     if (isRedCheck && bestSym == 'K') checkWhite = true;
                     else if (sq.isHighlighted && !isRedCheck) hlWhite = true;
                 } else {
                     res.blackCount++;
+                    blackRowSum += r;
+                    if (bestSym == 'k') bkRow = r;
                     if (r >= 4) botBlack++; else topBlack++;
                     if (isRedCheck && bestSym == 'k') checkBlack = true;
                     else if (sq.isHighlighted && !isRedCheck) hlBlack = true;
@@ -561,9 +567,13 @@ ScanResult PieceScanner::scanBoard352RGBA(
             pieceTotal++;
             if (kingSym == 'K') {
                 res.whiteCount++;
+                whiteRowSum += bestR;
+                wkRow = bestR;
                 if (bestR >= 4) botWhite++; else topWhite++;
             } else {
                 res.blackCount++;
+                blackRowSum += bestR;
+                bkRow = bestR;
                 if (bestR >= 4) botBlack++; else topBlack++;
             }
         }
@@ -576,8 +586,27 @@ ScanResult PieceScanner::scanBoard352RGBA(
     } else if (orientationOverride == 1) {
         res.whiteOnBottom = false;
     } else {
-        if (botWhite != topWhite) res.whiteOnBottom = (botWhite > topWhite);
-        else res.whiteOnBottom = (topBlack >= botBlack);
+        // Robust orientation: prefer King home-half positions (almost never swap halves mid-game),
+        // then average piece row (meanWhiteRow > meanBlackRow => White is on bottom).
+        if (wkRow >= 5 && bkRow >= 0 && bkRow <= 2) {
+            res.whiteOnBottom = true;
+        } else if (bkRow >= 5 && wkRow >= 0 && wkRow <= 2) {
+            res.whiteOnBottom = false;
+        } else if (res.whiteCount > 0 && res.blackCount > 0) {
+            float meanW = float(whiteRowSum) / float(res.whiteCount);
+            float meanB = float(blackRowSum) / float(res.blackCount);
+            if (std::abs(meanW - meanB) > 0.25f) {
+                res.whiteOnBottom = (meanW > meanB);
+            } else if (botWhite != topWhite) {
+                res.whiteOnBottom = (botWhite > topWhite);
+            } else {
+                res.whiteOnBottom = (topBlack >= botBlack);
+            }
+        } else if (botWhite != topWhite) {
+            res.whiteOnBottom = (botWhite > topWhite);
+        } else {
+            res.whiteOnBottom = (topBlack >= botBlack);
+        }
     }
 
     char board[8][8];

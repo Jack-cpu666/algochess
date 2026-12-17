@@ -44,7 +44,10 @@ final class AppViewModel: ObservableObject {
         SharedState.fen = fen
         SharedState.flipped = flipped
         SharedState.orientationOverride = -1
-        SharedState.trackingActive = false
+        // Restore saved board area and auto-enable live tracking if a crop is already saved!
+        let hasSavedCrop = (crop != nil)
+        trackingActive = hasSavedCrop
+        SharedState.trackingActive = hasSavedCrop
         SharedState.scannedPlacement = ""
         SharedState.scanDebugText = ""
         analyze(fen)

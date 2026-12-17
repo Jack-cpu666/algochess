@@ -18,6 +18,7 @@ class SampleHandler: RPBroadcastSampleHandler {
     private var lastAnalyzedPlacement = ""
     private var lastAnalyzedTurn = "w"
     private var hasScannedOnce = false
+    private var lockedWhiteOnBottom: Bool?
     private var knownRevision = -1
     private var currentMoves: [String: String] = [:]
     private var analyzing = false
@@ -32,6 +33,7 @@ class SampleHandler: RPBroadcastSampleHandler {
         stableCount = 0
         lastAnalyzedPlacement = ""
         hasScannedOnce = false
+        lockedWhiteOnBottom = nil
         lastRefinedSourceCrop = nil
         activeCrop = nil
         knownRevision = -1
@@ -109,11 +111,24 @@ class SampleHandler: RPBroadcastSampleHandler {
             }
 
             guard let rgba352 = Self.render352RGBA(cropped) else { return }
+            let effectiveOrientation: Int
+            if SharedState.orientationOverride != -1 {
+                effectiveOrientation = SharedState.orientationOverride
+                lockedWhiteOnBottom = (SharedState.orientationOverride == 0)
+            } else if let locked = lockedWhiteOnBottom {
+                effectiveOrientation = locked ? 0 : 1
+            } else {
+                effectiveOrientation = -1
+            }
             let scan = EmberBridge.shared().scanBoard352RGBA(
                 rgba352,
-                orientationOverride: SharedState.orientationOverride,
+                orientationOverride: effectiveOrientation,
                 fallbackTurn: lastAnalyzedTurn
             )
+            // Lock orientation once we see a valid board so mid-game attacks never flip the board upside down.
+            if SharedState.orientationOverride == -1, lockedWhiteOnBottom == nil, scan.valid {
+                lockedWhiteOnBottom = scan.whiteOnBottom
+            }
 
             // If confidence is low or kings are missing, periodically re-snap to RoChess grid edges
             // (handles switching from AlgoChess to RoChess or scrolling the screen).

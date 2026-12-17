@@ -57,6 +57,7 @@ public enum SharedState {
 
     public static var fullFrameURL: URL { containerURL.appendingPathComponent("live_screen.jpg") }
     public static var croppedBoardURL: URL { containerURL.appendingPathComponent("live_board.jpg") }
+    public static var savedCropURL: URL { containerURL.appendingPathComponent("saved_crop.json") }
 
     public static var fen: String {
         get { defaults.string(forKey: "fen") ?? initialFEN }
@@ -161,14 +162,22 @@ public enum SharedState {
 
     public static var crop: NormalizedCrop? {
         get {
+            if let fileData = try? Data(contentsOf: savedCropURL),
+               let decoded = try? JSONDecoder().decode(NormalizedCrop.self, from: fileData) {
+                return decoded
+            }
             guard let data = defaults.data(forKey: "crop") else { return nil }
             return try? JSONDecoder().decode(NormalizedCrop.self, from: data)
         }
         set {
             if let v = newValue, let data = try? JSONEncoder().encode(v) {
                 defaults.set(data, forKey: "crop")
+                defaults.synchronize()
+                writeImageAtomically(data, to: savedCropURL)
             } else {
                 defaults.removeObject(forKey: "crop")
+                defaults.synchronize()
+                try? FileManager.default.removeItem(at: savedCropURL)
             }
         }
     }
